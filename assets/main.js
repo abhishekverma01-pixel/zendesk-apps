@@ -69,6 +69,19 @@
       targetCommentIsPublic: false
     },
 
+    // Zendesk Metadata Cache for Native Bulk Edit Modal
+    zendeskMetadata: {
+      loaded: false,
+      loading: false,
+      forms: [],
+      fields: [],
+      brands: [],
+      groups: [],
+      agents: [],
+      groupMemberships: [],
+      customStatuses: []
+    },
+
     // Macros & Bulk Edit State
     macros: [],
     macrosLoading: false,
@@ -76,8 +89,21 @@
       selectedTicketIds: [],
       selectedTickets: [],
       selectedMacro: null,
+      appliedMacroId: null,
+      appliedMacroRawComment: '',
+      appliedMacroRawSubject: '',
+      commentWasManuallyEdited: false,
       evaluatedPayload: null,
+      parsedActions: null,
       macroSearchQuery: '',
+      categoryPath: [],
+      commentIsPublic: true,
+      selectedStatus: '',
+      selectedStatusLabel: 'Submit',
+      addTags: [],
+      removeTags: [],
+      tagsToSet: null,
+      customFieldValues: {},
       isSubmitting: false
     }
   };
@@ -204,30 +230,52 @@
     btnLinkActionEdit: document.getElementById('btn-link-action-edit'),
     btnLinkActionUnlink: document.getElementById('btn-link-action-unlink'),
 
-    // Bulk Edit / Macro Modal
+    // Bulk Edit / Native Update Ticket(s) Modal
     editModal: document.getElementById('edit-modal'),
     editModalTitle: document.getElementById('edit-modal-title'),
     editModalTicketCount: document.getElementById('edit-modal-ticket-count'),
     btnCloseEditModal: document.getElementById('btn-close-edit-modal'),
-    btnCancelEdit: document.getElementById('btn-cancel-edit'),
-    btnConfirmApplyMacro: document.getElementById('btn-confirm-apply-macro'),
-    editBtnText: document.getElementById('edit-btn-text'),
-    editBtnSpinner: document.getElementById('edit-btn-spinner'),
-    editTicketsChips: document.getElementById('edit-tickets-chips'),
-    editMacroSearch: document.getElementById('edit-macro-search'),
-    btnClearMacroSearch: document.getElementById('btn-clear-macro-search'),
-    editMacroList: document.getElementById('edit-macro-list'),
-    editMacroStatusText: document.getElementById('edit-macro-status-text'),
-    editMacroPreviewWrap: document.getElementById('edit-macro-preview-wrap'),
-    editPreviewMacroName: document.getElementById('edit-preview-macro-name'),
-    btnClearSelectedMacro: document.getElementById('btn-clear-selected-macro'),
-    editPreviewBadges: document.getElementById('edit-preview-badges'),
-    editPreviewCommentGroup: document.getElementById('edit-preview-comment-group'),
+    editFieldForm: document.getElementById('edit-field-form'),
+    editFieldAssignee: document.getElementById('edit-field-assignee'),
+    btnEditTakeIt: document.getElementById('btn-edit-take-it'),
+    editBrandFieldGroup: document.getElementById('edit-brand-field-group'),
+    editFieldBrand: document.getElementById('edit-field-brand'),
+    editAddTagsBox: document.getElementById('edit-add-tags-box'),
+    editAddTagsChips: document.getElementById('edit-add-tags-chips'),
+    editAddTagsInput: document.getElementById('edit-add-tags-input'),
+    editSetTagsBanner: document.getElementById('edit-set-tags-banner'),
+    btnClearSetTagsMode: document.getElementById('btn-clear-set-tags-mode'),
+    editRemoveTagsBox: document.getElementById('edit-remove-tags-box'),
+    editRemoveTagsChips: document.getElementById('edit-remove-tags-chips'),
+    editRemoveTagsInput: document.getElementById('edit-remove-tags-input'),
+    editFieldType: document.getElementById('edit-field-type'),
+    editFieldPriority: document.getElementById('edit-field-priority'),
+    editCustomFieldsContainer: document.getElementById('edit-custom-fields-container'),
+    editFieldSubject: document.getElementById('edit-field-subject'),
+    editComposerBox: document.getElementById('edit-composer-box'),
     btnPrivacyEdit: document.getElementById('btn-privacy-edit'),
     menuPrivacyEdit: document.getElementById('menu-privacy-edit'),
     textPrivacyEdit: document.getElementById('text-privacy-edit'),
     iconPrivacyEdit: document.getElementById('icon-privacy-edit'),
-    editPreviewCommentBody: document.getElementById('edit-preview-comment-body'),
+    editCommentEditor: document.getElementById('edit-comment-editor'),
+    editFormatStrip: document.getElementById('edit-format-strip'),
+    editEmojiPopover: document.getElementById('edit-emoji-popover'),
+    btnEditClearFormat: document.getElementById('btn-edit-clear-format'),
+    btnEditToggleFormat: document.getElementById('btn-edit-toggle-format'),
+    btnEditToggleEmoji: document.getElementById('btn-edit-toggle-emoji'),
+    btnEditApplyMacro: document.getElementById('btn-edit-apply-macro'),
+    editMacroBtnLabel: document.getElementById('edit-macro-btn-label'),
+    editMacroPopover: document.getElementById('edit-macro-popover'),
+    editMacroSearch: document.getElementById('edit-macro-search'),
+    btnClearMacroSearch: document.getElementById('btn-clear-macro-search'),
+    editMacroList: document.getElementById('edit-macro-list'),
+    btnConfirmApplyMacro: document.getElementById('btn-confirm-apply-macro'),
+    editBtnStatusDot: document.getElementById('edit-btn-status-dot'),
+    editBtnText: document.getElementById('edit-btn-text'),
+    editBtnSpinner: document.getElementById('edit-btn-spinner'),
+    btnEditStatusToggle: document.getElementById('btn-edit-status-toggle'),
+    editStatusMenu: document.getElementById('edit-status-menu'),
+    editCustomStatusesMenuGroup: document.getElementById('edit-custom-statuses-menu-group'),
     editModalAlert: document.getElementById('edit-modal-alert'),
 
     // Bulk Delete Modal Elements
@@ -1680,7 +1728,7 @@
         menu: elements.menuPrivacyEdit,
         text: elements.textPrivacyEdit,
         icon: elements.iconPrivacyEdit,
-        body: elements.editPreviewCommentBody,
+        body: elements.editComposerBox,
         setState: (isPublic) => { state.editState.commentIsPublic = isPublic; }
       }
     };
@@ -2083,8 +2131,7 @@
       }
 
       case 'link': {
-        const toolbar = editor.parentElement ? editor.parentElement.querySelector('.zd-composer-toolbar') : null;
-        const linkBtn = toolbar ? toolbar.querySelector('[data-action="link"]') : null;
+        const linkBtn = editor.parentElement ? editor.parentElement.querySelector('[data-action="link"]') : null;
         openLinkPopover(editor, linkBtn);
         return;
       }
@@ -3248,6 +3295,556 @@
     });
   }
 
+  const EDIT_SYSTEM_FIELD_TYPES = new Set([
+    'subject', 'description', 'status', 'custom_status', 'tickettype',
+    'type', 'priority', 'group', 'assignee', 'brand', 'ticket_form_id', 'tags'
+  ]);
+
+  const STATUS_META_MAP = {
+    '': { label: 'Submit', dotClass: 'hidden' },
+    open: { label: 'Submit as Open', dotClass: 'edit-status-square edit-status-square--open' },
+    pending: { label: 'Submit as Pending', dotClass: 'edit-status-square edit-status-square--pending' },
+    hold: { label: 'Submit as On-hold', dotClass: 'edit-status-square edit-status-square--hold' },
+    solved: { label: 'Submit as Solved', dotClass: 'edit-status-square edit-status-square--solved' }
+  };
+
+  /** Fetches a paginated Zendesk collection up to maxPages, failing softly if restricted by plan. */
+  function fetchPagedZendeskCollection(initialUrl, arrayKey, maxPages = 4) {
+    if (!state.client) return Promise.resolve([]);
+    let items = [];
+    let pages = 0;
+
+    function next(url) {
+      if (!url || pages >= maxPages) return Promise.resolve(items);
+      pages += 1;
+      const relativeUrl = url.replace(/^https?:\/\/[^/]+/, '');
+      return state.client.request({
+        url: relativeUrl,
+        type: 'GET',
+        dataType: 'json'
+      }).then(res => {
+        const chunk = (res && Array.isArray(res[arrayKey])) ? res[arrayKey] : [];
+        items = items.concat(chunk);
+        const nextUrl = res && (res.next_page || (res.links && res.links.next));
+        if (nextUrl && res.meta && res.meta.has_more === false) {
+          return items;
+        }
+        return nextUrl ? next(nextUrl) : items;
+      });
+    }
+
+    return next(initialUrl).catch(err => {
+      console.warn(`Metadata endpoint ${initialUrl} unavailable:`, err);
+      return items;
+    });
+  }
+
+  /** Loads Ticket Forms, Ticket Fields, Brands, Groups, Agents, and Custom Statuses for the Edit Modal. */
+  function fetchBulkEditMetadata() {
+    if (state.zendeskMetadata && state.zendeskMetadata.loaded) {
+      return Promise.resolve(state.zendeskMetadata);
+    }
+
+    if (!state.client) {
+      // Realistic mock metadata for local preview mode
+      state.zendeskMetadata = {
+        loaded: true,
+        loading: false,
+        forms: [
+          { id: 1, name: 'Default Ticket Form', active: true, default: true, ticket_field_ids: [201, 202, 203, 204, 205] },
+          { id: 2, name: 'Billing & Refunds', active: true, default: false, ticket_field_ids: [201, 202, 204] },
+          { id: 3, name: 'Technical Support', active: true, default: false, ticket_field_ids: [201, 203, 205] }
+        ],
+        fields: [
+          {
+            id: 201,
+            type: 'tagger',
+            title: 'Issue Category',
+            active: true,
+            position: 1,
+            custom_field_options: [
+              { id: 1, name: 'Billing::Refund Request', value: 'cat_refund' },
+              { id: 2, name: 'Billing::Invoice Copy', value: 'cat_invoice' },
+              { id: 3, name: 'Technical::Bug Report', value: 'cat_bug' },
+              { id: 4, name: 'General Inquiry', value: 'cat_general' }
+            ]
+          },
+          { id: 202, type: 'text', title: 'Order ID', active: true, position: 2 },
+          { id: 203, type: 'checkbox', title: 'Escalated to Tier 2', active: true, position: 3 },
+          { id: 204, type: 'date', title: 'Purchase Date', active: true, position: 4 },
+          {
+            id: 205,
+            type: 'multiselect',
+            title: 'Impacted Platforms',
+            active: true,
+            position: 5,
+            custom_field_options: [
+              { id: 10, name: 'Web App', value: 'plat_web' },
+              { id: 11, name: 'iOS App', value: 'plat_ios' },
+              { id: 12, name: 'Android App', value: 'plat_android' }
+            ]
+          }
+        ],
+        brands: [
+          { id: 1001, name: 'Main Support Portal', active: true, default: true },
+          { id: 1002, name: 'VIP Support', active: true, default: false }
+        ],
+        groups: [
+          { id: 501, name: 'Support Tier 1', deleted: false },
+          { id: 502, name: 'Billing Team', deleted: false }
+        ],
+        agents: [
+          { id: Number(state.currentUserId) || 9001, name: state.currentUserName || 'Abhishek Verma', active: true },
+          { id: 9002, name: 'Sarah Agent', active: true }
+        ],
+        groupMemberships: [
+          { group_id: 501, user_id: Number(state.currentUserId) || 9001 },
+          { group_id: 502, user_id: 9002 }
+        ],
+        customStatuses: []
+      };
+      return Promise.resolve(state.zendeskMetadata);
+    }
+
+    if (state.zendeskMetadata.loading) {
+      return new Promise(resolve => {
+        const timer = setInterval(() => {
+          if (!state.zendeskMetadata.loading) {
+            clearInterval(timer);
+            resolve(state.zendeskMetadata);
+          }
+        }, 80);
+      });
+    }
+
+    state.zendeskMetadata.loading = true;
+
+    return Promise.all([
+      fetchPagedZendeskCollection('/api/v2/ticket_forms.json', 'ticket_forms', 2),
+      fetchPagedZendeskCollection('/api/v2/ticket_fields.json?per_page=100', 'ticket_fields', 4),
+      fetchPagedZendeskCollection('/api/v2/brands.json', 'brands', 2),
+      fetchPagedZendeskCollection('/api/v2/groups/assignable.json?per_page=100', 'groups', 3),
+      fetchPagedZendeskCollection('/api/v2/users.json?role[]=agent&role[]=admin&per_page=100', 'users', 4),
+      fetchPagedZendeskCollection('/api/v2/group_memberships.json?per_page=100', 'group_memberships', 4),
+      fetchPagedZendeskCollection('/api/v2/custom_statuses.json', 'custom_statuses', 2)
+    ]).then(([forms, fields, brands, groups, agents, memberships, customStatuses]) => {
+      const customFields = (fields || []).filter(f => {
+        if (!f || f.active === false) return false;
+        const typeLower = (f.type || '').toLowerCase();
+        if (EDIT_SYSTEM_FIELD_TYPES.has(typeLower) || typeLower.startsWith('standard::')) return false;
+        return true;
+      }).sort((a, b) => (a.position || 0) - (b.position || 0));
+
+      state.zendeskMetadata = {
+        loaded: true,
+        loading: false,
+        forms: (forms || []).filter(f => f && f.active !== false),
+        fields: customFields,
+        brands: (brands || []).filter(b => b && b.active !== false),
+        groups: (groups || []).filter(g => g && !g.deleted),
+        agents: (agents || []).filter(u => u && u.active !== false),
+        groupMemberships: memberships || [],
+        customStatuses: (customStatuses || []).filter(cs => cs && cs.active !== false)
+      };
+      return state.zendeskMetadata;
+    }).catch(err => {
+      console.warn('Error loading bulk edit metadata:', err);
+      state.zendeskMetadata.loaded = true;
+      state.zendeskMetadata.loading = false;
+      return state.zendeskMetadata;
+    });
+  }
+
+  /** Renders Forms, Assignees (grouped like Zendesk), Brands, and Custom Status options. */
+  function renderBulkEditDropdowns() {
+    const meta = state.zendeskMetadata || {};
+
+    // 1. Forms dropdown
+    if (elements.editFieldForm) {
+      const prevForm = elements.editFieldForm.value;
+      const forms = meta.forms || [];
+      elements.editFieldForm.innerHTML = '<option value="">- No Change -</option>' +
+        forms.map(f => `<option value="${escapeHtml(String(f.id))}">${escapeHtml(f.name || ('Form #' + f.id))}</option>`).join('');
+      if (prevForm) elements.editFieldForm.value = prevForm;
+    }
+
+    // 2. Assignees dropdown (Groups + Agents)
+    if (elements.editFieldAssignee) {
+      const prevAssignee = elements.editFieldAssignee.value;
+      const groups = meta.groups || [];
+      const agents = meta.agents || [];
+      const memberships = meta.groupMemberships || [];
+      const agentMap = new Map(agents.map(a => [String(a.id), a]));
+
+      let optionsHtml = '<option value="">- No Change -</option><option value="unassigned">- Unassigned -</option>';
+
+      if (groups.length > 0) {
+        const groupedAgentIds = new Set();
+        groups.forEach(g => {
+          const gid = String(g.id);
+          const groupAgents = memberships
+            .filter(m => String(m.group_id) === gid && agentMap.has(String(m.user_id)))
+            .map(m => agentMap.get(String(m.user_id)));
+
+          optionsHtml += `<optgroup label="${escapeHtml(g.name)}">`;
+          optionsHtml += `<option value="group:${escapeHtml(gid)}">${escapeHtml(g.name)} (Any agent)</option>`;
+          groupAgents.forEach(a => {
+            groupedAgentIds.add(String(a.id));
+            optionsHtml += `<option value="group_agent:${escapeHtml(gid)}:${escapeHtml(String(a.id))}">${escapeHtml(a.name || a.email || ('Agent #' + a.id))}</option>`;
+          });
+          optionsHtml += '</optgroup>';
+        });
+
+        const remainingAgents = agents.filter(a => !groupedAgentIds.has(String(a.id)));
+        if (remainingAgents.length > 0) {
+          optionsHtml += '<optgroup label="Agents">';
+          remainingAgents.forEach(a => {
+            optionsHtml += `<option value="agent:${escapeHtml(String(a.id))}">${escapeHtml(a.name || a.email || ('Agent #' + a.id))}</option>`;
+          });
+          optionsHtml += '</optgroup>';
+        }
+      } else if (agents.length > 0) {
+        agents.forEach(a => {
+          optionsHtml += `<option value="agent:${escapeHtml(String(a.id))}">${escapeHtml(a.name || a.email || ('Agent #' + a.id))}</option>`;
+        });
+      }
+
+      elements.editFieldAssignee.innerHTML = optionsHtml;
+      if (prevAssignee) elements.editFieldAssignee.value = prevAssignee;
+    }
+
+    // 3. Brands dropdown
+    if (elements.editFieldBrand) {
+      const prevBrand = elements.editFieldBrand.value;
+      const brands = meta.brands || [];
+      elements.editFieldBrand.innerHTML = '<option value="">- No Change -</option>' +
+        brands.map(b => `<option value="${escapeHtml(String(b.id))}">${escapeHtml(b.name || ('Brand #' + b.id))}</option>`).join('');
+      if (prevBrand) elements.editFieldBrand.value = prevBrand;
+    }
+
+    // 4. Custom Statuses inside Split Submit dropdown
+    if (elements.editCustomStatusesMenuGroup) {
+      const csList = meta.customStatuses || [];
+      if (csList.length === 0) {
+        elements.editCustomStatusesMenuGroup.innerHTML = '';
+      } else {
+        elements.editCustomStatusesMenuGroup.innerHTML = csList.map(cs => {
+          const cat = (cs.status_category || 'open').toLowerCase();
+          const label = cs.agent_label || cs.end_user_label || ('Status #' + cs.id);
+          return `
+            <div class="edit-status-option" data-status="custom:${escapeHtml(String(cs.id))}" data-category="${escapeHtml(cat)}" data-label="Submit as ${escapeHtml(label)}" role="menuitem">
+              <span class="edit-status-square edit-status-square--${escapeHtml(cat)}"></span>
+              <span>Submit as <strong>${escapeHtml(label)}</strong></span>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+  }
+
+  /** Renders active Zendesk Custom Ticket Fields into the left sidebar (filtered by formId if chosen). */
+  function renderEditCustomFields(formId) {
+    const container = elements.editCustomFieldsContainer;
+    if (!container) return;
+
+    const meta = state.zendeskMetadata || {};
+    const allCustomFields = meta.fields || [];
+    const forms = meta.forms || [];
+    const savedValues = state.editState.customFieldValues || {};
+
+    let visibleFields = allCustomFields;
+    if (formId) {
+      const selectedForm = forms.find(f => String(f.id) === String(formId));
+      if (selectedForm && Array.isArray(selectedForm.ticket_field_ids)) {
+        const orderMap = new Map(selectedForm.ticket_field_ids.map((id, idx) => [String(id), idx]));
+        visibleFields = allCustomFields
+          .filter(f => orderMap.has(String(f.id)))
+          .sort((a, b) => (orderMap.get(String(a.id)) || 0) - (orderMap.get(String(b.id)) || 0));
+      }
+    }
+
+    if (visibleFields.length === 0) {
+      container.innerHTML = '';
+      return;
+    }
+
+    const html = '<div class="edit-custom-fields-divider"></div>' + visibleFields.map(field => {
+      const fid = String(field.id);
+      const fType = (field.type || 'text').toLowerCase();
+      const title = escapeHtml(field.title || field.raw_title || ('Field #' + fid));
+      const curVal = savedValues[fid] !== undefined ? savedValues[fid] : '';
+
+      if (fType === 'tagger') {
+        const options = (field.custom_field_options || []).map(opt => {
+          const val = String(opt.value || '');
+          const name = String(opt.name || opt.raw_name || val).replace(/::/g, ' / ');
+          const selected = (String(curVal) === val) ? 'selected' : '';
+          return `<option value="${escapeHtml(val)}" ${selected}>${escapeHtml(name)}</option>`;
+        }).join('');
+
+        return `
+          <div class="edit-field-group">
+            <label for="edit-cf-${fid}" class="edit-field-label">${title}</label>
+            <select id="edit-cf-${fid}" class="zd-select edit-control-select edit-cf-control" data-cf-id="${fid}" data-cf-type="${fType}">
+              <option value="">- No Change -</option>
+              ${options}
+            </select>
+          </div>
+        `;
+      }
+
+      if (fType === 'checkbox') {
+        return `
+          <div class="edit-field-group">
+            <label for="edit-cf-${fid}" class="edit-field-label">${title}</label>
+            <select id="edit-cf-${fid}" class="zd-select edit-control-select edit-cf-control" data-cf-id="${fid}" data-cf-type="checkbox">
+              <option value="" ${curVal === '' ? 'selected' : ''}>- No Change -</option>
+              <option value="true" ${String(curVal) === 'true' ? 'selected' : ''}>Checked</option>
+              <option value="false" ${String(curVal) === 'false' ? 'selected' : ''}>Unchecked</option>
+            </select>
+          </div>
+        `;
+      }
+
+      if (fType === 'multiselect') {
+        const selectedArr = Array.isArray(curVal) ? curVal.map(String) : [];
+        const options = (field.custom_field_options || []).map(opt => {
+          const val = String(opt.value || '');
+          const name = String(opt.name || opt.raw_name || val).replace(/::/g, ' / ');
+          const checked = selectedArr.includes(val) ? 'checked' : '';
+          return `
+            <label class="edit-multiselect-option">
+              <input type="checkbox" class="edit-cf-multiselect-cb" data-cf-id="${fid}" value="${escapeHtml(val)}" ${checked} />
+              <span>${escapeHtml(name)}</span>
+            </label>
+          `;
+        }).join('');
+
+        return `
+          <div class="edit-field-group">
+            <label class="edit-field-label">${title} <span style="font-weight:400; color:#68737d; font-size:11px;">(${selectedArr.length > 0 ? selectedArr.length + ' selected' : 'No Change'})</span></label>
+            <div class="edit-multiselect-box" data-cf-id="${fid}">${options || '<span style="font-size:11.5px;color:#68737d;">No options configured</span>'}</div>
+          </div>
+        `;
+      }
+
+      if (fType === 'textarea') {
+        return `
+          <div class="edit-field-group">
+            <label for="edit-cf-${fid}" class="edit-field-label">${title}</label>
+            <textarea id="edit-cf-${fid}" rows="2" class="edit-control-textarea edit-cf-control" data-cf-id="${fid}" data-cf-type="textarea" placeholder="- No Change -">${escapeHtml(String(curVal || ''))}</textarea>
+          </div>
+        `;
+      }
+
+      if (fType === 'date') {
+        return `
+          <div class="edit-field-group">
+            <label for="edit-cf-${fid}" class="edit-field-label">${title}</label>
+            <div class="edit-date-row">
+              <input type="date" id="edit-cf-${fid}" class="zd-input edit-control-input edit-cf-control" data-cf-id="${fid}" data-cf-type="date" value="${escapeHtml(String(curVal || ''))}" />
+              <button type="button" class="edit-date-clear-btn ${curVal ? '' : 'hidden'}" data-cf-clear="${fid}" title="Reset to No Change">Reset</button>
+            </div>
+          </div>
+        `;
+      }
+
+      const inputType = (fType === 'integer' || fType === 'decimal') ? 'number' : 'text';
+      const stepAttr = fType === 'decimal' ? 'step="any"' : '';
+      return `
+        <div class="edit-field-group">
+          <label for="edit-cf-${fid}" class="edit-field-label">${title}</label>
+          <input type="${inputType}" ${stepAttr} id="edit-cf-${fid}" class="zd-input edit-control-input edit-cf-control" data-cf-id="${fid}" data-cf-type="${escapeHtml(fType)}" placeholder="- No Change -" value="${escapeHtml(String(curVal || ''))}" />
+        </div>
+      `;
+    }).join('');
+
+    container.innerHTML = html;
+  }
+
+  /** Renders Add or Remove tag chips inside the bulk edit tag token input. */
+  function renderEditTagChips(kind) {
+    const isAdd = (kind === 'add');
+    const chipsContainer = isAdd ? elements.editAddTagsChips : elements.editRemoveTagsChips;
+    const list = isAdd ? (state.editState.addTags || []) : (state.editState.removeTags || []);
+
+    if (chipsContainer) {
+      chipsContainer.innerHTML = list.map(tag => `
+        <span class="edit-tag-chip">
+          <span>${escapeHtml(tag)}</span>
+          <button type="button" class="edit-tag-chip-remove" data-tag-kind="${kind}" data-tag="${escapeHtml(tag)}" title="Remove tag">&times;</button>
+        </span>
+      `).join('');
+    }
+
+    if (isAdd && elements.editSetTagsBanner) {
+      elements.editSetTagsBanner.classList.toggle('hidden', state.editState.tagsToSet === null);
+    }
+  }
+
+  /** Adds one or more space/comma-separated tags to Add Tags or Remove Tags state. */
+  function addEditTagTokens(kind, rawValue) {
+    const tokens = extractTagsFromActionValue(rawValue);
+    if (tokens.length === 0) return;
+    const targetArr = (kind === 'add')
+      ? (state.editState.addTags = state.editState.addTags || [])
+      : (state.editState.removeTags = state.editState.removeTags || []);
+
+    tokens.forEach(tok => {
+      if (!targetArr.includes(tok)) targetArr.push(tok);
+    });
+    renderEditTagChips(kind);
+  }
+
+  /** Removes a tag token from Add Tags or Remove Tags state. */
+  function removeEditTagToken(kind, tag) {
+    const isAdd = (kind === 'add');
+    const targetArr = isAdd ? (state.editState.addTags || []) : (state.editState.removeTags || []);
+    const next = targetArr.filter(t => t !== tag);
+    if (isAdd) {
+      state.editState.addTags = next;
+      if (state.editState.tagsToSet !== null) {
+        state.editState.tagsToSet = next;
+      }
+    } else {
+      state.editState.removeTags = next;
+    }
+    renderEditTagChips(kind);
+  }
+
+  /** Commits any partially typed tag text inside the add/remove tag input boxes. */
+  function commitPendingTagInputs() {
+    if (elements.editAddTagsInput && elements.editAddTagsInput.value.trim()) {
+      addEditTagTokens('add', elements.editAddTagsInput.value);
+      elements.editAddTagsInput.value = '';
+    }
+    if (elements.editRemoveTagsInput && elements.editRemoveTagsInput.value.trim()) {
+      addEditTagTokens('remove', elements.editRemoveTagsInput.value);
+      elements.editRemoveTagsInput.value = '';
+    }
+  }
+
+  /** Selects a group/agent option inside #edit-field-assignee using Zendesk IDs. */
+  function applyAssigneeSelectionToSelect(assigneeId, groupId) {
+    const sel = elements.editFieldAssignee;
+    if (!sel) return;
+
+    const resolvedUid = (assigneeId === 'current_user') ? String(state.currentUserId || '') : String(assigneeId || '');
+    const resolvedGid = String(groupId || '');
+    const options = Array.from(sel.options);
+
+    if (resolvedGid && resolvedUid) {
+      const exactBoth = options.find(o => o.value === `group_agent:${resolvedGid}:${resolvedUid}`);
+      if (exactBoth) {
+        sel.value = exactBoth.value;
+        return;
+      }
+    }
+
+    if (resolvedUid) {
+      const anyGroupMatch = options.find(o => o.value.endsWith(`:${resolvedUid}`) || o.value === `agent:${resolvedUid}`);
+      if (anyGroupMatch) {
+        sel.value = anyGroupMatch.value;
+        return;
+      }
+      // Fallback: dynamically add option if not loaded in select yet
+      const displayName = (resolvedUid === String(state.currentUserId) && state.currentUserName)
+        ? state.currentUserName
+        : `Agent #${resolvedUid}`;
+      const opt = document.createElement('option');
+      opt.value = `agent:${resolvedUid}`;
+      opt.textContent = displayName;
+      sel.appendChild(opt);
+      sel.value = opt.value;
+      return;
+    }
+
+    if (resolvedGid) {
+      const groupOnly = options.find(o => o.value === `group:${resolvedGid}`);
+      if (groupOnly) {
+        sel.value = groupOnly.value;
+        return;
+      }
+      const opt = document.createElement('option');
+      opt.value = `group:${resolvedGid}`;
+      opt.textContent = `Group #${resolvedGid}`;
+      sel.appendChild(opt);
+      sel.value = opt.value;
+    }
+  }
+
+  /** Updates the footer Split Submit button state and active option inside #edit-status-menu. */
+  function updateSubmitStatusUI(statusVal, customLabel, customCategory) {
+    state.editState.selectedStatus = statusVal || '';
+
+    let label = customLabel;
+    let dotClass = 'hidden';
+
+    if (STATUS_META_MAP[statusVal]) {
+      label = STATUS_META_MAP[statusVal].label;
+      dotClass = STATUS_META_MAP[statusVal].dotClass;
+    } else if (statusVal && statusVal.startsWith('custom:')) {
+      const cat = customCategory || 'open';
+      dotClass = `edit-status-square edit-status-square--${cat}`;
+      if (!label) label = 'Submit';
+    } else {
+      label = 'Submit';
+    }
+
+    state.editState.selectedStatusLabel = label;
+
+    if (elements.editBtnText) elements.editBtnText.textContent = label;
+    if (elements.editBtnStatusDot) elements.editBtnStatusDot.className = dotClass;
+
+    if (elements.editStatusMenu) {
+      elements.editStatusMenu.querySelectorAll('.edit-status-option').forEach(opt => {
+        opt.classList.toggle('selected', opt.getAttribute('data-status') === state.editState.selectedStatus);
+      });
+      elements.editStatusMenu.classList.add('hidden');
+    }
+    if (elements.btnEditStatusToggle) {
+      elements.btnEditStatusToggle.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function getEditAuxPopoverConfig(kind) {
+    const configs = {
+      macro: { pop: elements.editMacroPopover, btn: elements.btnEditApplyMacro, activeClass: 'is-open', hasAria: true },
+      status: { pop: elements.editStatusMenu, btn: elements.btnEditStatusToggle, activeClass: '', hasAria: true },
+      format: { pop: elements.editFormatStrip, btn: elements.btnEditToggleFormat, activeClass: 'is-active', hasAria: false },
+      emoji: { pop: elements.editEmojiPopover, btn: elements.btnEditToggleEmoji, activeClass: 'is-active', hasAria: false }
+    };
+    return configs[kind] || null;
+  }
+
+  /** Sets open/closed state for a single auxiliary popover inside the Edit Modal. */
+  function setEditAuxPopoverOpen(kind, shouldOpen) {
+    const cfg = getEditAuxPopoverConfig(kind);
+    if (!cfg || !cfg.pop) return;
+    cfg.pop.classList.toggle('hidden', !shouldOpen);
+    if (cfg.btn) {
+      if (cfg.activeClass) cfg.btn.classList.toggle(cfg.activeClass, shouldOpen);
+      if (cfg.hasAria) cfg.btn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+    }
+  }
+
+  /** Toggles one auxiliary popover while closing all others. */
+  function toggleEditAuxPopover(kind) {
+    const cfg = getEditAuxPopoverConfig(kind);
+    if (!cfg || !cfg.pop) return false;
+    const willOpen = cfg.pop.classList.contains('hidden');
+    closeEditAuxPopovers(kind);
+    setEditAuxPopoverOpen(kind, willOpen);
+    return willOpen;
+  }
+
+  /** Closes auxiliary popovers inside the Edit Modal (macro picker, status menu, format bar, emoji picker). */
+  function closeEditAuxPopovers(except) {
+    ['macro', 'status', 'format', 'emoji'].forEach(kind => {
+      if (kind !== except) setEditAuxPopoverOpen(kind, false);
+    });
+  }
+
   function openEditModal() {
     const selectedIds = Array.from(state.selectedViewTicketIds);
     if (selectedIds.length === 0) return;
@@ -3258,9 +3855,21 @@
       selectedTicketIds: selectedIds,
       selectedTickets: selectedTickets,
       selectedMacro: null,
+      appliedMacroId: null,
+      appliedMacroRawComment: '',
+      appliedMacroRawSubject: '',
+      commentWasManuallyEdited: false,
       evaluatedPayload: null,
+      parsedActions: null,
       macroSearchQuery: '',
       categoryPath: [],
+      commentIsPublic: true,
+      selectedStatus: '',
+      selectedStatusLabel: 'Submit',
+      addTags: [],
+      removeTags: [],
+      tagsToSet: null,
+      customFieldValues: {},
       isSubmitting: false
     };
 
@@ -3268,24 +3877,35 @@
       elements.editModalTicketCount.textContent = selectedIds.length;
     }
 
-    if (elements.editTicketsChips) {
-      elements.editTicketsChips.innerHTML = selectedTickets.map(t => `
-        <span class="edit-ticket-chip" title="${escapeHtml(t.subject || '')}">
-          #${t.id} <span class="chip-status">${escapeHtml(t.status || 'open')}</span>
-        </span>
-      `).join('');
-    }
-
+    // Reset all left-sidebar fields and right-panel controls cleanly to '- No Change -'
+    if (elements.editFieldForm) elements.editFieldForm.value = '';
+    if (elements.editFieldAssignee) elements.editFieldAssignee.value = '';
+    if (elements.editFieldBrand) elements.editFieldBrand.value = '';
+    if (elements.editFieldType) elements.editFieldType.value = '';
+    if (elements.editFieldPriority) elements.editFieldPriority.value = '';
+    if (elements.editFieldSubject) elements.editFieldSubject.value = '';
+    if (elements.editAddTagsInput) elements.editAddTagsInput.value = '';
+    if (elements.editRemoveTagsInput) elements.editRemoveTagsInput.value = '';
+    if (elements.editCommentEditor) elements.editCommentEditor.innerHTML = '';
     if (elements.editMacroSearch) elements.editMacroSearch.value = '';
     if (elements.btnClearMacroSearch) elements.btnClearMacroSearch.classList.add('hidden');
-    if (elements.editMacroPreviewWrap) elements.editMacroPreviewWrap.classList.add('hidden');
-    if (elements.editMacroStatusText) elements.editMacroStatusText.textContent = 'Select a macro below';
+    if (elements.editMacroBtnLabel) elements.editMacroBtnLabel.textContent = 'Apply macro';
+
+    renderEditTagChips('add');
+    renderEditTagChips('remove');
+    setComposerPrivacy('edit', true);
+    updateSubmitStatusUI('');
+    closeEditAuxPopovers();
+    hideEditAlert();
+
     if (elements.btnConfirmApplyMacro) {
-      elements.btnConfirmApplyMacro.disabled = true;
-      if (elements.editBtnText) elements.editBtnText.textContent = 'Apply to Tickets';
+      elements.btnConfirmApplyMacro.disabled = false;
       if (elements.editBtnSpinner) elements.editBtnSpinner.classList.add('hidden');
     }
-    hideEditAlert();
+
+    if (elements.editCustomFieldsContainer && !state.zendeskMetadata.loaded) {
+      elements.editCustomFieldsContainer.innerHTML = '<div class="edit-custom-fields-loading">Loading ticket fields...</div>';
+    }
 
     if (elements.editMacroList) {
       elements.editMacroList.innerHTML = '<div class="edit-macro-empty">Loading active macros...</div>';
@@ -3295,25 +3915,28 @@
       elements.editModal.classList.remove('hidden');
     }
 
+    // Load macros & Zendesk metadata in parallel
     fetchActiveMacros().then(macros => {
       renderMacroList(macros);
-      if (elements.editMacroSearch) elements.editMacroSearch.focus();
+    });
+
+    fetchBulkEditMetadata().then(() => {
+      renderBulkEditDropdowns();
+      renderEditCustomFields(elements.editFieldForm ? elements.editFieldForm.value : '');
     });
   }
 
   function closeEditModal() {
+    closeLinkPopover();
+    hideLinkTooltip();
+    closeAllPrivacyMenus();
+    closeEditAuxPopovers();
     if (elements.editModal) {
       elements.editModal.classList.add('hidden');
     }
     hideEditAlert();
-    closeAllPrivacyMenus();
-    state.editState.selectedMacro = null;
-    state.editState.evaluatedPayload = null;
-    state.editState.parsedActions = null;
-    state.editState.categoryPath = [];
-    state.editState.macroSearchQuery = '';
+    state.editState.isSubmitting = false;
     if (elements.btnConfirmApplyMacro) elements.btnConfirmApplyMacro.disabled = false;
-    if (elements.editBtnText) elements.editBtnText.textContent = 'Apply to Tickets';
     if (elements.editBtnSpinner) elements.editBtnSpinner.classList.add('hidden');
   }
 
@@ -3337,7 +3960,6 @@
     const allMacros = macros || [];
 
     if (q) {
-      // 1. Search Mode: Flatten and search across all macros
       const filtered = allMacros.filter(m => {
         const titleMatch = (m.title || '').toLowerCase().includes(q);
         const descMatch = (m.description || '').toLowerCase().includes(q);
@@ -3369,18 +3991,13 @@
       return;
     }
 
-    // 2. Hierarchical Group Mode (Zendesk Native):
     const currentPath = state.editState.categoryPath || [];
     const currentDepth = currentPath.length;
-
-    // Separate into category groups and leaf macros at currentDepth
     const groupsSet = new Set();
     const leafMacros = [];
 
     allMacros.forEach(m => {
       const parts = (m.title || '').split('::').map(s => s.trim()).filter(Boolean);
-
-      // Check if this macro is within currentPath
       let isUnderCurrent = true;
       for (let i = 0; i < currentDepth; i++) {
         if (parts[i] !== currentPath[i]) {
@@ -3388,32 +4005,19 @@
           break;
         }
       }
-
       if (!isUnderCurrent) return;
 
       if (parts.length > currentDepth + 1) {
-        // Has a sub-category at this depth
         groupsSet.add(parts[currentDepth]);
       } else if (parts.length === currentDepth + 1) {
-        // Leaf macro at this depth
-        leafMacros.push({
-          leafTitle: parts[currentDepth],
-          macro: m
-        });
+        leafMacros.push({ leafTitle: parts[currentDepth], macro: m });
       }
     });
 
-    // Combine groups and leaf macros and sort alphabetically like native Zendesk
     const combinedEntries = [];
-
     groupsSet.forEach(groupName => {
-      combinedEntries.push({
-        type: 'group',
-        name: groupName,
-        sortKey: groupName.toLowerCase()
-      });
+      combinedEntries.push({ type: 'group', name: groupName, sortKey: groupName.toLowerCase() });
     });
-
     leafMacros.forEach(item => {
       combinedEntries.push({
         type: 'macro',
@@ -3431,8 +4035,6 @@
     }
 
     let html = '';
-
-    // If navigated into a group, show a back button row at top
     if (currentDepth > 0) {
       const currentCategoryName = currentPath[currentPath.length - 1];
       html += `
@@ -3449,7 +4051,6 @@
 
     html += combinedEntries.map(entry => {
       if (entry.type === 'group') {
-        // Group row with right chevron '>' (matching user image!)
         return `
           <div class="edit-macro-item edit-macro-group-item" data-category="${escapeHtml(entry.name)}">
             <span class="edit-macro-item-title">${escapeHtml(entry.name)}</span>
@@ -3458,17 +4059,15 @@
             </svg>
           </div>
         `;
-      } else {
-        // Leaf macro item
-        const m = entry.macro;
-        const isSelected = state.editState.selectedMacro && (state.editState.selectedMacro.id === m.id);
-        return `
-          <div class="edit-macro-item ${isSelected ? 'selected' : ''}" data-macro-id="${m.id}">
-            <span class="edit-macro-item-title">${escapeHtml(entry.name)}</span>
-            ${isSelected ? '<span class="edit-macro-selected-check">✓</span>' : ''}
-          </div>
-        `;
       }
+      const m = entry.macro;
+      const isSelected = state.editState.selectedMacro && (state.editState.selectedMacro.id === m.id);
+      return `
+        <div class="edit-macro-item ${isSelected ? 'selected' : ''}" data-macro-id="${m.id}">
+          <span class="edit-macro-item-title">${escapeHtml(entry.name)}</span>
+          ${isSelected ? '<span class="edit-macro-selected-check">✓</span>' : ''}
+        </div>
+      `;
     }).join('');
 
     elements.editMacroList.innerHTML = html;
@@ -3493,6 +4092,8 @@
       priority: null,
       type: null,
       subject: null,
+      ticket_form_id: null,
+      brand_id: null,
       assignee_id: null,
       group_id: null,
       tagsToAdd: [],
@@ -3518,20 +4119,22 @@
         parsed.type = String(val);
       } else if (field === 'subject') {
         parsed.subject = String(val);
+      } else if (field === 'ticket_form_id') {
+        parsed.ticket_form_id = String(val);
+      } else if (field === 'brand_id') {
+        parsed.brand_id = String(val);
       } else if (field === 'assignee_id') {
         parsed.assignee_id = String(val);
       } else if (field === 'group_id') {
         parsed.group_id = String(val);
       } else if (field === 'current_tags' || field === 'add_tags' || field === 'tags' || field === 'tag') {
-        const tags = extractTagsFromActionValue(val);
-        tags.forEach(t => {
+        extractTagsFromActionValue(val).forEach(t => {
           if (!parsed.tagsToAdd.includes(t)) parsed.tagsToAdd.push(t);
         });
       } else if (field === 'set_tags') {
         parsed.tagsToSet = extractTagsFromActionValue(val);
       } else if (field === 'remove_tags' || field === 'delete_tags') {
-        const tags = extractTagsFromActionValue(val);
-        tags.forEach(t => {
+        extractTagsFromActionValue(val).forEach(t => {
           if (!parsed.tagsToRemove.includes(t)) parsed.tagsToRemove.push(t);
         });
       } else if (field === 'comment_mode_is_public') {
@@ -3555,31 +4158,123 @@
     return parsed;
   }
 
+  /** Populates all left-sidebar fields, subject, comment composer, and status button from a macro. */
+  function populateEditFormFromMacro(macro, parsedActions, evaluatedTicket) {
+    // 1. Form (must run before Custom Fields so form fields become visible)
+    if (parsedActions.ticket_form_id && elements.editFieldForm) {
+      elements.editFieldForm.value = parsedActions.ticket_form_id;
+    }
+
+    // 2. Assignee / Group
+    if (parsedActions.assignee_id || parsedActions.group_id) {
+      applyAssigneeSelectionToSelect(parsedActions.assignee_id, parsedActions.group_id);
+    }
+
+    // 3. Brand
+    if (parsedActions.brand_id && elements.editFieldBrand) {
+      elements.editFieldBrand.value = parsedActions.brand_id;
+    }
+
+    // 4. Tags
+    if (parsedActions.tagsToSet !== null) {
+      state.editState.addTags = [...parsedActions.tagsToSet];
+      state.editState.tagsToSet = [...parsedActions.tagsToSet];
+      renderEditTagChips('add');
+    } else if (parsedActions.tagsToAdd.length > 0) {
+      parsedActions.tagsToAdd.forEach(tag => {
+        if (!state.editState.addTags.includes(tag)) state.editState.addTags.push(tag);
+      });
+      renderEditTagChips('add');
+    }
+
+    if (parsedActions.tagsToRemove.length > 0) {
+      parsedActions.tagsToRemove.forEach(tag => {
+        if (!state.editState.removeTags.includes(tag)) state.editState.removeTags.push(tag);
+      });
+      renderEditTagChips('remove');
+    }
+
+    // 5. Type & Priority
+    const typeVal = (evaluatedTicket && evaluatedTicket.type) || parsedActions.type;
+    if (typeVal && elements.editFieldType) {
+      elements.editFieldType.value = typeVal;
+    }
+    const priorityVal = (evaluatedTicket && evaluatedTicket.priority) || parsedActions.priority;
+    if (priorityVal && elements.editFieldPriority) {
+      elements.editFieldPriority.value = priorityVal;
+    }
+
+    // 6. Custom Fields
+    if (parsedActions.customFields && parsedActions.customFields.length > 0) {
+      state.editState.customFieldValues = state.editState.customFieldValues || {};
+      parsedActions.customFields.forEach(cf => {
+        const fid = String(cf.id);
+        state.editState.customFieldValues[fid] = cf.value;
+      });
+    }
+    renderEditCustomFields(elements.editFieldForm ? elements.editFieldForm.value : '');
+
+    // 7. Subject
+    const evalSubj = evaluatedTicket && evaluatedTicket.subject;
+    const rawSubj = parsedActions.subject;
+    if (rawSubj) {
+      state.editState.appliedMacroRawSubject = rawSubj;
+      if (elements.editFieldSubject) {
+        elements.editFieldSubject.value = (evalSubj && (state.editState.selectedTicketIds || []).length === 1) ? evalSubj : rawSubj;
+      }
+    }
+
+    // 8. Comment & Privacy
+    let commentText = parsedActions.commentText || '';
+    let isPublic = parsedActions.commentIsPublic;
+    state.editState.appliedMacroRawComment = commentText;
+
+    if (evaluatedTicket && evaluatedTicket.comment && (state.editState.selectedTicketIds || []).length === 1) {
+      const evalComment = evaluatedTicket.comment.html_body || evaluatedTicket.comment.body || evaluatedTicket.comment.value;
+      if (evalComment && evalComment.trim()) {
+        commentText = evalComment;
+      }
+      if (typeof evaluatedTicket.comment.public === 'boolean') {
+        isPublic = evaluatedTicket.comment.public;
+      }
+    }
+
+    if (commentText && commentText.trim()) {
+      const cleanComment = /<[a-z][\s\S]*>/i.test(commentText)
+        ? sanitizeCommentHtmlForZendesk(commentText)
+        : escapeHtml(commentText).replace(/\n/g, '<br>');
+      if (elements.editCommentEditor) {
+        elements.editCommentEditor.innerHTML = cleanComment;
+      }
+      state.editState.commentWasManuallyEdited = false;
+    }
+    if (parsedActions.commentText || (evaluatedTicket && evaluatedTicket.comment)) {
+      setComposerPrivacy('edit', isPublic);
+    }
+
+    // 9. Target Status on Submit button
+    if (parsedActions.custom_status_id) {
+      const cs = (state.zendeskMetadata.customStatuses || []).find(s => String(s.id) === String(parsedActions.custom_status_id));
+      const label = cs ? `Submit as ${cs.agent_label || cs.end_user_label}` : 'Submit';
+      const cat = cs ? (cs.status_category || 'open').toLowerCase() : 'open';
+      updateSubmitStatusUI(`custom:${parsedActions.custom_status_id}`, label, cat);
+    } else if (parsedActions.status) {
+      updateSubmitStatusUI(parsedActions.status);
+    }
+  }
+
   function selectMacro(macro) {
     if (!macro) return;
     state.editState.selectedMacro = macro;
-
-    // Highlight item in list
-    const items = document.querySelectorAll('.edit-macro-item');
-    items.forEach(el => {
-      const id = parseInt(el.getAttribute('data-macro-id'), 10);
-      const isMatch = (id === macro.id);
-      el.classList.toggle('selected', isMatch);
-    });
-
-    if (elements.editMacroStatusText) {
-      elements.editMacroStatusText.textContent = `Selected: ${macro.title.replace(/::/g, ' › ')}`;
-    }
-
-    if (elements.editPreviewMacroName) {
-      elements.editPreviewMacroName.textContent = macro.title.replace(/::/g, ' › ');
-    }
-
-    if (elements.editMacroPreviewWrap) {
-      elements.editMacroPreviewWrap.classList.remove('hidden');
-    }
-
+    state.editState.appliedMacroId = macro.id;
     hideEditAlert();
+
+    const shortTitle = macro.title.replace(/::/g, ' › ');
+    if (elements.editMacroBtnLabel) {
+      elements.editMacroBtnLabel.textContent = shortTitle.length > 26 ? shortTitle.slice(0, 24) + '...' : shortTitle;
+    }
+
+    closeEditAuxPopovers();
 
     const parsedActions = parseMacroActions(macro);
     state.editState.parsedActions = parsedActions;
@@ -3587,8 +4282,8 @@
     const selectedIds = state.editState.selectedTicketIds || [];
     const firstTicketId = selectedIds[0];
 
-    // Attempt to evaluate macro preview via Zendesk if connected
-    if (state.client && firstTicketId) {
+    // Evaluate placeholders via Zendesk when single ticket is selected
+    if (state.client && firstTicketId && selectedIds.length === 1) {
       state.client.request({
         url: `/api/v2/tickets/${firstTicketId}/macros/${macro.id}/apply.json`,
         type: 'GET',
@@ -3600,124 +4295,52 @@
           || (res && res.result)
           || null;
         state.editState.evaluatedPayload = evalTicket;
-        renderMacroActionPreview(macro, parsedActions, evalTicket);
+        populateEditFormFromMacro(macro, parsedActions, evalTicket);
+        showToast(`Macro "${shortTitle}" loaded — review & click Submit.`);
       }).catch(err => {
-        console.warn('Macro evaluation endpoint failed, using static parsed actions:', err);
-        renderMacroActionPreview(macro, parsedActions, null);
+        console.warn('Macro evaluation endpoint failed, using static actions:', err);
+        populateEditFormFromMacro(macro, parsedActions, null);
+        showToast(`Macro "${shortTitle}" loaded — review & click Submit.`);
       });
     } else {
-      renderMacroActionPreview(macro, parsedActions, null);
-    }
-
-    // Enable Apply button
-    if (elements.btnConfirmApplyMacro) {
-      elements.btnConfirmApplyMacro.disabled = false;
-      const count = selectedIds.length;
-      if (elements.editBtnText) {
-        elements.editBtnText.textContent = `Apply to ${count} Ticket${count === 1 ? '' : 's'}`;
-      }
+      populateEditFormFromMacro(macro, parsedActions, null);
+      showToast(`Macro "${shortTitle}" loaded — review & click Submit.`);
     }
   }
 
-  function renderMacroActionPreview(macro, parsedActions, evaluatedTicket) {
-    const badgesContainer = elements.editPreviewBadges;
-    const commentGroup = elements.editPreviewCommentGroup;
-    const commentBody = elements.editPreviewCommentBody;
+  /** Collects modified custom fields from state into Zendesk Tickets API custom_fields format. */
+  function collectCustomFieldPayloads() {
+    const meta = state.zendeskMetadata || {};
+    const fieldsById = new Map((meta.fields || []).map(f => [String(f.id), f]));
+    const savedValues = state.editState.customFieldValues || {};
+    const result = [];
 
-    const badges = [];
-    let commentText = parsedActions.commentText || '';
-    let isPublic = parsedActions.commentIsPublic;
+    Object.keys(savedValues).forEach(fid => {
+      const val = savedValues[fid];
+      const def = fieldsById.get(String(fid));
+      const fType = def ? (def.type || '').toLowerCase() : '';
 
-    // 1. Status Badge
-    const statusVal = (evaluatedTicket && evaluatedTicket.status) || parsedActions.status;
-    if (statusVal) {
-      badges.push(`<span class="preview-badge preview-badge-status">Status: ${escapeHtml(statusVal)}</span>`);
-    }
-
-    // 2. Priority Badge
-    const priorityVal = (evaluatedTicket && evaluatedTicket.priority) || parsedActions.priority;
-    if (priorityVal) {
-      badges.push(`<span class="preview-badge preview-badge-priority">Priority: ${escapeHtml(priorityVal)}</span>`);
-    }
-
-    // 3. Type Badge
-    const typeVal = (evaluatedTicket && evaluatedTicket.type) || parsedActions.type;
-    if (typeVal) {
-      badges.push(`<span class="preview-badge preview-badge-type">Type: ${escapeHtml(typeVal)}</span>`);
-    }
-
-    // 4. Assignee Badge
-    if (parsedActions.assignee_id) {
-      let assigneeDisplay = parsedActions.assignee_id;
-      if (parsedActions.assignee_id === 'current_user') {
-        assigneeDisplay = state.currentUserName ? `Current User (${state.currentUserName})` : 'Current User';
+      if (Array.isArray(val)) {
+        if (val.length === 0) return;
+        result.push({ id: Number(fid) || fid, value: val });
+        return;
       }
-      badges.push(`<span class="preview-badge preview-badge-assignee">Assignee: ${escapeHtml(assigneeDisplay)}</span>`);
-    }
 
-    // 5. Group Badge
-    if (parsedActions.group_id) {
-      badges.push(`<span class="preview-badge preview-badge-assignee">Group ID: ${escapeHtml(parsedActions.group_id)}</span>`);
-    }
+      if (val === undefined || val === null || val === '') return;
 
-    // 6. Tags Badges
-    if (parsedActions.tagsToSet !== null) {
-      badges.push(`<span class="preview-badge preview-badge-tag-add">Set Tags: ${escapeHtml(parsedActions.tagsToSet.join(', ') || '(empty)')}</span>`);
-    } else {
-      if (parsedActions.tagsToAdd.length > 0) {
-        badges.push(`<span class="preview-badge preview-badge-tag-add">+Tag: ${escapeHtml(parsedActions.tagsToAdd.join(', '))}</span>`);
+      let serializedVal = val;
+      if (fType === 'checkbox') {
+        serializedVal = (String(val) === 'true');
       }
-      if (parsedActions.tagsToRemove.length > 0) {
-        badges.push(`<span class="preview-badge preview-badge-tag-remove">-Tag: ${escapeHtml(parsedActions.tagsToRemove.join(', '))}</span>`);
-      }
-    }
+      result.push({ id: Number(fid) || fid, value: serializedVal });
+    });
 
-    // If evaluated ticket has custom comment with placeholders evaluated
-    if (evaluatedTicket && evaluatedTicket.comment) {
-      const evalComment = evaluatedTicket.comment.html_body || evaluatedTicket.comment.body || evaluatedTicket.comment.value;
-      if (evalComment && evalComment.trim()) {
-        commentText = evalComment;
-      }
-      if (typeof evaluatedTicket.comment.public === 'boolean') {
-        isPublic = evaluatedTicket.comment.public;
-      }
-    }
-
-    // 7. Custom Fields Badges
-    if (parsedActions.customFields.length > 0) {
-      badges.push(`<span class="preview-badge preview-badge-field">${parsedActions.customFields.length} Custom Field(s)</span>`);
-    }
-
-    // Sanitize pasted inline background/text color overrides before storing/previewing
-    if (commentText && /<[a-z][\s\S]*>/i.test(commentText)) {
-      commentText = sanitizeCommentHtmlForZendesk(commentText);
-    }
-
-    state.editState.commentText = commentText;
-    state.editState.commentIsPublic = isPublic;
-
-    if (badgesContainer) {
-      badgesContainer.innerHTML = badges.join('');
-    }
-
-    if (commentGroup && commentBody) {
-      if (commentText && commentText.trim()) {
-        commentGroup.classList.remove('hidden');
-        commentBody.innerHTML = commentText;
-        setComposerPrivacy('edit', isPublic);
-      } else {
-        closeAllPrivacyMenus();
-        commentGroup.classList.add('hidden');
-      }
-    }
+    return result;
   }
 
+  /** Submits all modified fields, tags, custom fields, status, and comment to all selected tickets. */
   function executeApplyMacro() {
-    const macro = state.editState.selectedMacro;
-    if (!macro) {
-      showEditAlert('Please select a macro to apply.');
-      return;
-    }
+    if (state.editState.isSubmitting) return;
 
     const selectedIds = state.editState.selectedTicketIds || [];
     if (selectedIds.length === 0) {
@@ -3725,187 +4348,241 @@
       return;
     }
 
-    // Set Loading state
-    if (elements.btnConfirmApplyMacro) elements.btnConfirmApplyMacro.disabled = true;
-    if (elements.editBtnText) elements.editBtnText.textContent = `Applying to ${selectedIds.length} ticket(s)...`;
-    if (elements.editBtnSpinner) elements.editBtnSpinner.classList.remove('hidden');
+    commitPendingTagInputs();
     hideEditAlert();
 
-    const parsedActions = state.editState.parsedActions || parseMacroActions(macro);
-    const commentContent = state.editState.commentText || '';
+    // Gather current form state
+    const formVal = elements.editFieldForm ? elements.editFieldForm.value : '';
+    const assigneeVal = elements.editFieldAssignee ? elements.editFieldAssignee.value : '';
+    const brandVal = elements.editFieldBrand ? elements.editFieldBrand.value : '';
+    const typeVal = elements.editFieldType ? elements.editFieldType.value : '';
+    const priorityVal = elements.editFieldPriority ? elements.editFieldPriority.value : '';
+    const subjectVal = elements.editFieldSubject ? elements.editFieldSubject.value.trim() : '';
+    const statusChoice = state.editState.selectedStatus || '';
+
+    const addTags = [...(state.editState.addTags || [])];
+    const removeTags = [...(state.editState.removeTags || [])];
+    const tagsToSet = state.editState.tagsToSet !== null ? [...state.editState.addTags] : null;
+    const customFieldsPayload = collectCustomFieldPayloads();
+
+    const commentHtmlRaw = getComposerHtml(elements.editCommentEditor);
+    const commentPlain = getComposerText(elements.editCommentEditor);
+    const hasComment = Boolean(commentPlain && commentPlain.trim());
     const isPublic = (state.editState.commentIsPublic !== undefined) ? !!state.editState.commentIsPublic : true;
-    const macroTitle = macro.title.replace(/::/g, ' › ');
+
+    const hasAnyFieldChange = Boolean(
+      formVal || assigneeVal || brandVal || typeVal || priorityVal || subjectVal || statusChoice ||
+      tagsToSet !== null || addTags.length > 0 || removeTags.length > 0 ||
+      customFieldsPayload.length > 0 || hasComment
+    );
+
+    if (!hasAnyFieldChange) {
+      showEditAlert('Please change at least one field, tag, status, or add a comment before submitting.');
+      return;
+    }
+
+    // Set Loading state
+    state.editState.isSubmitting = true;
+    const prevBtnLabel = state.editState.selectedStatusLabel || 'Submit';
+    if (elements.btnConfirmApplyMacro) elements.btnConfirmApplyMacro.disabled = true;
+    if (elements.editBtnText) elements.editBtnText.textContent = `Submitting (${selectedIds.length})...`;
+    if (elements.editBtnSpinner) elements.editBtnSpinner.classList.remove('hidden');
+
+    // Parse assignee/group composite value
+    let resolvedGroupId = null;
+    let resolvedAssigneeId = undefined;
+    if (assigneeVal === 'unassigned') {
+      resolvedAssigneeId = null;
+    } else if (assigneeVal.startsWith('group_agent:')) {
+      const parts = assigneeVal.split(':');
+      resolvedGroupId = parts[1];
+      resolvedAssigneeId = parts[2];
+    } else if (assigneeVal.startsWith('group:')) {
+      resolvedGroupId = assigneeVal.slice(6);
+    } else if (assigneeVal.startsWith('agent:')) {
+      resolvedAssigneeId = assigneeVal.slice(6);
+    }
 
     if (!state.client) {
       // Local preview mode simulation
       setTimeout(() => {
-        showToast(`[Preview] Applied macro "${macroTitle}" to ${selectedIds.length} ticket(s)!`);
-        closeEditModal();
-
         selectedIds.forEach(id => {
           const t = (state.rawViewTickets || []).find(ticket => ticket.id === id);
           if (t) {
-            if (parsedActions.status) t.status = parsedActions.status;
-            if (parsedActions.priority) t.priority = parsedActions.priority;
-            if (parsedActions.type) t.type = parsedActions.type;
+            if (statusChoice && !statusChoice.startsWith('custom:')) t.status = statusChoice;
+            if (priorityVal) t.priority = priorityVal;
+            if (typeVal) t.type = typeVal;
+            if (subjectVal) t.subject = subjectVal;
+            if (formVal) t.ticket_form_id = Number(formVal) || formVal;
+            if (brandVal) t.brand_id = Number(brandVal) || brandVal;
             let tags = Array.isArray(t.tags) ? [...t.tags] : [];
-            if (parsedActions.tagsToSet !== null) {
-              tags = [...parsedActions.tagsToSet];
+            if (tagsToSet !== null) {
+              tags = [...tagsToSet];
             } else {
-              if (parsedActions.tagsToAdd.length > 0) {
-                parsedActions.tagsToAdd.forEach(tag => {
-                  if (!tags.includes(tag)) tags.push(tag);
-                });
-              }
-              if (parsedActions.tagsToRemove.length > 0) {
-                tags = tags.filter(tag => !parsedActions.tagsToRemove.includes(tag));
-              }
+              addTags.forEach(tag => { if (!tags.includes(tag)) tags.push(tag); });
+              if (removeTags.length > 0) tags = tags.filter(tag => !removeTags.includes(tag));
             }
             t.tags = tags;
           }
         });
 
+        showToast(`[Preview] Updated ${selectedIds.length} ticket(s)!`);
+        closeEditModal();
         populateAvailableTagsFromTickets();
         state.selectedViewTicketIds.clear();
         updateViewBulkActionBar();
         renderViewTicketsTable();
-      }, 500);
+      }, 450);
       return;
     }
 
-    // Apply to each ticket individually to guarantee all actions (comments, tags, status, fields)
-    // are executed reliably without hitting bulk API limitations!
+    const needsPerTicketPlaceholderEval = Boolean(
+      state.editState.appliedMacroId &&
+      selectedIds.length > 1 &&
+      !state.editState.commentWasManuallyEdited &&
+      ((hasComment && commentPlain.includes('{{')) || (subjectVal && subjectVal.includes('{{')))
+    );
+
     function applyToTicket(ticketId) {
       const localTicket = (state.rawViewTickets || []).find(t => t.id === ticketId) || {};
       const currentTags = Array.isArray(localTicket.tags) ? [...localTicket.tags] : [];
 
       let finalTags = [...currentTags];
-      if (parsedActions.tagsToSet !== null) {
-        finalTags = [...parsedActions.tagsToSet];
+      if (tagsToSet !== null) {
+        finalTags = [...tagsToSet];
       } else {
-        if (parsedActions.tagsToAdd.length > 0) {
-          parsedActions.tagsToAdd.forEach(tag => {
-            if (!finalTags.includes(tag)) finalTags.push(tag);
-          });
+        addTags.forEach(tag => { if (!finalTags.includes(tag)) finalTags.push(tag); });
+        if (removeTags.length > 0) finalTags = finalTags.filter(tag => !removeTags.includes(tag));
+      }
+
+      // Optionally resolve Liquid placeholders per ticket when multi-ticket macro contains {{...}}
+      const evalPromise = needsPerTicketPlaceholderEval
+        ? state.client.request({
+            url: `/api/v2/tickets/${ticketId}/macros/${state.editState.appliedMacroId}/apply.json`,
+            type: 'GET',
+            dataType: 'json'
+          }).then(res => (res && res.result && res.result.ticket) || null).catch(() => null)
+        : Promise.resolve(null);
+
+      return evalPromise.then(perTicketEval => {
+        const ticketPayload = {};
+
+        if (state.editState.appliedMacroId) {
+          ticketPayload.macro_id = state.editState.appliedMacroId;
         }
-        if (parsedActions.tagsToRemove.length > 0) {
-          finalTags = finalTags.filter(tag => !parsedActions.tagsToRemove.includes(tag));
+        if (statusChoice) {
+          if (statusChoice.startsWith('custom:')) {
+            ticketPayload.custom_status_id = Number(statusChoice.slice(7)) || statusChoice.slice(7);
+          } else {
+            ticketPayload.status = statusChoice;
+          }
         }
-      }
-
-      const ticketPayload = {};
-
-      if (macro.id) {
-        ticketPayload.macro_id = macro.id;
-      }
-
-      if (parsedActions.status) ticketPayload.status = parsedActions.status;
-      if (parsedActions.custom_status_id) ticketPayload.custom_status_id = parsedActions.custom_status_id;
-      if (parsedActions.priority) ticketPayload.priority = parsedActions.priority;
-      if (parsedActions.type) ticketPayload.type = parsedActions.type;
-      if (parsedActions.subject) ticketPayload.subject = parsedActions.subject;
-
-      if (parsedActions.assignee_id) {
-        if (parsedActions.assignee_id === 'current_user') {
-          if (state.currentUserId) ticketPayload.assignee_id = state.currentUserId;
-        } else if (parsedActions.assignee_id !== '') {
-          ticketPayload.assignee_id = parsedActions.assignee_id;
+        if (formVal) ticketPayload.ticket_form_id = Number(formVal) || formVal;
+        if (brandVal) ticketPayload.brand_id = Number(brandVal) || brandVal;
+        if (resolvedGroupId) ticketPayload.group_id = Number(resolvedGroupId) || resolvedGroupId;
+        if (resolvedAssigneeId !== undefined) {
+          ticketPayload.assignee_id = resolvedAssigneeId === null ? null : (Number(resolvedAssigneeId) || resolvedAssigneeId);
         }
-      }
+        if (typeVal) ticketPayload.type = typeVal;
+        if (priorityVal) ticketPayload.priority = priorityVal;
 
-      if (parsedActions.group_id && parsedActions.group_id !== '') {
-        ticketPayload.group_id = parsedActions.group_id;
-      }
+        const finalSubject = (perTicketEval && perTicketEval.subject && subjectVal.includes('{{'))
+          ? perTicketEval.subject
+          : subjectVal;
+        if (finalSubject) ticketPayload.subject = finalSubject;
 
-      if (parsedActions.customFields && parsedActions.customFields.length > 0) {
-        ticketPayload.custom_fields = parsedActions.customFields;
-      }
-
-      // Pass tags directly in ticket payload
-      // In Zendesk Support, PUT /api/v2/tickets/{id}.json sets the ticket's tags to finalTags
-      if (parsedActions.tagsToSet !== null || parsedActions.tagsToAdd.length > 0 || parsedActions.tagsToRemove.length > 0) {
-        ticketPayload.tags = finalTags;
-      }
-
-      // Add comment if macro includes one
-      if (commentContent && commentContent.trim()) {
-        const isHtml = /<[a-z][\s\S]*>/i.test(commentContent);
-        ticketPayload.comment = {
-          public: isPublic
-        };
-        if (isHtml) {
-          const cleanHtml = sanitizeCommentHtmlForZendesk(commentContent);
-          ticketPayload.comment.html_body = cleanHtml;
-          ticketPayload.comment.body = convertHtmlToZendeskMarkdown(cleanHtml);
-        } else {
-          ticketPayload.comment.body = commentContent;
-        }
-      }
-
-      // 1. Primary Ticket Update
-      return state.client.request({
-        url: `/api/v2/tickets/${ticketId}.json`,
-        type: 'PUT',
-        contentType: 'application/json',
-        data: JSON.stringify({ ticket: ticketPayload })
-      }).then(res => {
-        // 2. Extra Tag Append/Remove calls to ensure tags are 100% saved on server
-        // even if localTicket.tags had not cached all server-side tags!
-        const tagPromises = [];
-
-        if (parsedActions.tagsToAdd.length > 0 && parsedActions.tagsToSet === null) {
-          tagPromises.push(
-            state.client.request({
-              url: `/api/v2/tickets/${ticketId}/tags.json`,
-              type: 'PUT',
-              contentType: 'application/json',
-              data: JSON.stringify({ tags: parsedActions.tagsToAdd })
-            }).catch(tagErr => {
-              console.warn(`Tag append endpoint warning on #${ticketId}:`, tagErr);
-            })
-          );
+        if (customFieldsPayload.length > 0) {
+          ticketPayload.custom_fields = customFieldsPayload;
         }
 
-        if (parsedActions.tagsToRemove.length > 0 && parsedActions.tagsToSet === null) {
-          tagPromises.push(
+        if (tagsToSet !== null) {
+          ticketPayload.tags = tagsToSet;
+        }
+
+        if (hasComment) {
+          const perEvalHtml = perTicketEval && perTicketEval.comment && (perTicketEval.comment.html_body || perTicketEval.comment.body || perTicketEval.comment.value);
+          const sourceHtml = (perEvalHtml && commentPlain.includes('{{')) ? perEvalHtml : commentHtmlRaw;
+          const isHtml = /<[a-z][\s\S]*>/i.test(sourceHtml);
+          ticketPayload.comment = { public: isPublic };
+          if (isHtml) {
+            const cleanHtml = sanitizeCommentHtmlForZendesk(sourceHtml);
+            ticketPayload.comment.html_body = cleanHtml;
+            ticketPayload.comment.body = convertHtmlToZendeskMarkdown(cleanHtml);
+          } else {
+            ticketPayload.comment.body = sourceHtml;
+          }
+        }
+
+        // Apply non-destructive tag removals/additions first so Zendesk triggers on PUT see updated tags
+        let tagStep = Promise.resolve(null);
+        let latestServerTags = null;
+
+        if (tagsToSet === null && removeTags.length > 0) {
+          tagStep = tagStep.then(() =>
             state.client.request({
               url: `/api/v2/tickets/${ticketId}/tags.json`,
               type: 'DELETE',
               contentType: 'application/json',
-              data: JSON.stringify({ tags: parsedActions.tagsToRemove })
-            }).catch(tagErr => {
-              console.warn(`Tag delete endpoint warning on #${ticketId}:`, tagErr);
+              data: JSON.stringify({ tags: removeTags })
+            }).then(tagRes => {
+              if (tagRes && Array.isArray(tagRes.tags)) latestServerTags = tagRes.tags;
             })
           );
         }
 
-        return Promise.all(tagPromises).then(() => {
-          if (res && res.ticket) {
-            Object.assign(localTicket, res.ticket);
-            // Ensure local ticket tags has the newly added tags
-            if (Array.isArray(res.ticket.tags)) {
-              localTicket.tags = res.ticket.tags;
-            } else {
-              localTicket.tags = finalTags;
+        if (tagsToSet === null && addTags.length > 0) {
+          tagStep = tagStep.then(() =>
+            state.client.request({
+              url: `/api/v2/tickets/${ticketId}/tags.json`,
+              type: 'PUT',
+              contentType: 'application/json',
+              data: JSON.stringify({ tags: addTags })
+            }).then(tagRes => {
+              if (tagRes && Array.isArray(tagRes.tags)) latestServerTags = tagRes.tags;
+            })
+          );
+        }
+
+        return tagStep.then(() => {
+          const hasTicketPut = Object.keys(ticketPayload).length > 0;
+          if (!hasTicketPut) {
+            localTicket.tags = latestServerTags || finalTags;
+            const filteredT = (state.filteredViewTickets || []).find(t => t.id === ticketId);
+            if (filteredT && filteredT !== localTicket) {
+              Object.assign(filteredT, localTicket);
             }
-          } else {
-            if (ticketPayload.status) localTicket.status = ticketPayload.status;
-            if (ticketPayload.priority) localTicket.priority = ticketPayload.priority;
-            localTicket.tags = finalTags;
+            return null;
           }
 
-          // Also update in filteredViewTickets
-          const filteredT = (state.filteredViewTickets || []).find(t => t.id === ticketId);
-          if (filteredT && filteredT !== localTicket) {
-            Object.assign(filteredT, localTicket);
-          }
+          return state.client.request({
+            url: `/api/v2/tickets/${ticketId}.json`,
+            type: 'PUT',
+            contentType: 'application/json',
+            data: JSON.stringify({ ticket: ticketPayload })
+          }).then(res => {
+            if (res && res.ticket) {
+              Object.assign(localTicket, res.ticket);
+              if (!Array.isArray(res.ticket.tags)) {
+                localTicket.tags = latestServerTags || finalTags;
+              }
+            } else {
+              if (ticketPayload.status) localTicket.status = ticketPayload.status;
+              if (ticketPayload.priority) localTicket.priority = ticketPayload.priority;
+              if (ticketPayload.type) localTicket.type = ticketPayload.type;
+              if (ticketPayload.subject) localTicket.subject = ticketPayload.subject;
+              localTicket.tags = latestServerTags || finalTags;
+            }
 
-          return res;
+            const filteredT = (state.filteredViewTickets || []).find(t => t.id === ticketId);
+            if (filteredT && filteredT !== localTicket) {
+              Object.assign(filteredT, localTicket);
+            }
+            return res;
+          });
         });
       });
     }
 
-    // Execute in batches of 5 concurrent tickets to prevent rate limiting or browser stutter
     const batchSize = 5;
     const results = [];
     let currentIndex = 0;
@@ -3918,10 +4595,12 @@
       currentIndex += batchSize;
 
       if (elements.editBtnText) {
-        elements.editBtnText.textContent = `Applying... (${Math.min(currentIndex, selectedIds.length)}/${selectedIds.length})`;
+        elements.editBtnText.textContent = `Submitting... (${Math.min(currentIndex, selectedIds.length)}/${selectedIds.length})`;
       }
 
-      const batchPromises = batchIds.map(id => applyToTicket(id).then(r => ({ success: true, id, r })).catch(err => ({ success: false, id, err })));
+      const batchPromises = batchIds.map(id =>
+        applyToTicket(id).then(r => ({ success: true, id, r })).catch(err => ({ success: false, id, err }))
+      );
       return Promise.all(batchPromises).then(batchResults => {
         results.push(...batchResults);
         return processNextBatch();
@@ -3933,22 +4612,23 @@
       const failures = allResults.filter(r => !r.success);
 
       if (failures.length === 0) {
-        showToast(`Successfully applied macro "${macroTitle}" to ${successes.length} ticket(s)!`);
+        showToast(`Successfully updated ${successes.length} ticket(s)!`);
         closeEditModal();
       } else if (successes.length > 0) {
-        showToast(`Applied macro to ${successes.length} ticket(s) (${failures.length} failed).`);
+        showToast(`Updated ${successes.length} ticket(s) (${failures.length} failed).`);
         closeEditModal();
       } else {
         const firstErr = failures[0].err;
-        let errMsg = 'Failed to apply macro to tickets.';
+        let errMsg = 'Failed to update tickets.';
         if (firstErr && firstErr.responseJSON && firstErr.responseJSON.description) {
           errMsg = firstErr.responseJSON.description;
         } else if (firstErr && firstErr.message) {
           errMsg = firstErr.message;
         }
         showEditAlert(errMsg);
+        state.editState.isSubmitting = false;
         if (elements.btnConfirmApplyMacro) elements.btnConfirmApplyMacro.disabled = false;
-        if (elements.editBtnText) elements.editBtnText.textContent = `Apply to ${selectedIds.length} Ticket${selectedIds.length === 1 ? '' : 's'}`;
+        if (elements.editBtnText) elements.editBtnText.textContent = prevBtnLabel;
         if (elements.editBtnSpinner) elements.editBtnSpinner.classList.add('hidden');
         return;
       }
@@ -3958,10 +4638,11 @@
       updateViewBulkActionBar();
       renderViewTicketsTable();
     }).catch(err => {
-      console.error('Fatal error during macro batch apply:', err);
-      showEditAlert('An unexpected error occurred while applying the macro.');
+      console.error('Fatal error during bulk ticket update:', err);
+      showEditAlert('An unexpected error occurred while updating tickets.');
+      state.editState.isSubmitting = false;
       if (elements.btnConfirmApplyMacro) elements.btnConfirmApplyMacro.disabled = false;
-      if (elements.editBtnText) elements.editBtnText.textContent = `Apply to ${selectedIds.length} Ticket${selectedIds.length === 1 ? '' : 's'}`;
+      if (elements.editBtnText) elements.editBtnText.textContent = prevBtnLabel;
       if (elements.editBtnSpinner) elements.editBtnSpinner.classList.add('hidden');
     });
   }
@@ -4495,8 +5176,7 @@
         const editor = state.activeTooltipEditor;
         hideLinkTooltip();
         if (anchor && editor) {
-          const toolbar = editor.parentElement ? editor.parentElement.querySelector('.zd-composer-toolbar') : null;
-          const linkBtn = toolbar ? toolbar.querySelector('[data-action="link"]') : null;
+          const linkBtn = editor.parentElement ? editor.parentElement.querySelector('[data-action="link"]') : null;
           openLinkPopover(editor, linkBtn, anchor);
         }
       });
@@ -4579,6 +5259,16 @@
           closeAllPrivacyMenus();
           return;
         }
+        if (
+          (elements.editMacroPopover && !elements.editMacroPopover.classList.contains('hidden')) ||
+          (elements.editStatusMenu && !elements.editStatusMenu.classList.contains('hidden')) ||
+          (elements.editFormatStrip && !elements.editFormatStrip.classList.contains('hidden')) ||
+          (elements.editEmojiPopover && !elements.editEmojiPopover.classList.contains('hidden'))
+        ) {
+          e.stopPropagation();
+          closeEditAuxPopovers();
+          return;
+        }
         if (elements.editModal && !elements.editModal.classList.contains('hidden')) {
           closeEditModal();
         }
@@ -4602,6 +5292,97 @@
       });
     }
 
+    // Form Selection Change -> Refresh Custom Ticket Fields
+    if (elements.editFieldForm) {
+      elements.editFieldForm.addEventListener('change', (e) => {
+        renderEditCustomFields(e.target.value);
+      });
+    }
+
+    // Dynamic Custom Fields Input / Change Sync
+    if (elements.editCustomFieldsContainer) {
+      const handleCustomFieldChange = (e) => {
+        const ctrl = e.target.closest('.edit-cf-control');
+        if (ctrl) {
+          const cfId = ctrl.getAttribute('data-cf-id');
+          if (cfId) {
+            state.editState.customFieldValues = state.editState.customFieldValues || {};
+            state.editState.customFieldValues[cfId] = ctrl.value;
+            if (ctrl.getAttribute('data-cf-type') === 'date') {
+              const clearBtn = elements.editCustomFieldsContainer.querySelector(`.edit-date-clear-btn[data-cf-clear="${cfId}"]`);
+              if (clearBtn) clearBtn.classList.toggle('hidden', !ctrl.value);
+            }
+          }
+          return;
+        }
+
+        const msCb = e.target.closest('.edit-cf-multiselect-cb');
+        if (msCb) {
+          const cfId = msCb.getAttribute('data-cf-id');
+          if (cfId) {
+            const box = elements.editCustomFieldsContainer.querySelector(`.edit-multiselect-box[data-cf-id="${cfId}"]`);
+            if (box) {
+              const checkedVals = Array.from(box.querySelectorAll('.edit-cf-multiselect-cb:checked')).map(cb => cb.value);
+              state.editState.customFieldValues = state.editState.customFieldValues || {};
+              state.editState.customFieldValues[cfId] = checkedVals;
+              const labelSpan = box.previousElementSibling ? box.previousElementSibling.querySelector('span') : null;
+              if (labelSpan) {
+                labelSpan.textContent = `(${checkedVals.length > 0 ? checkedVals.length + ' selected' : 'No Change'})`;
+              }
+            }
+          }
+        }
+      };
+
+      elements.editCustomFieldsContainer.addEventListener('change', handleCustomFieldChange);
+      elements.editCustomFieldsContainer.addEventListener('input', handleCustomFieldChange);
+    }
+
+    // Wire Add Tags & Remove Tags Pill Inputs
+    function wireEditTagInput(inputEl, kind) {
+      if (!inputEl) return;
+      inputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ',' || e.key === ' ') {
+          if (inputEl.value.trim()) {
+            e.preventDefault();
+            addEditTagTokens(kind, inputEl.value);
+            inputEl.value = '';
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+          }
+        } else if (e.key === 'Backspace' && !inputEl.value) {
+          const list = (kind === 'add') ? state.editState.addTags : state.editState.removeTags;
+          if (list && list.length > 0) {
+            removeEditTagToken(kind, list[list.length - 1]);
+          }
+        }
+      });
+      inputEl.addEventListener('blur', () => {
+        if (inputEl.value.trim()) {
+          addEditTagTokens(kind, inputEl.value);
+          inputEl.value = '';
+        }
+      });
+    }
+
+    wireEditTagInput(elements.editAddTagsInput, 'add');
+    wireEditTagInput(elements.editRemoveTagsInput, 'remove');
+
+    // Track manual edits to comment editor & preserve caret before emoji popover steals focus
+    if (elements.editCommentEditor) {
+      elements.editCommentEditor.addEventListener('input', () => {
+        state.editState.commentWasManuallyEdited = true;
+      });
+    }
+    if (elements.btnEditToggleEmoji) {
+      elements.btnEditToggleEmoji.addEventListener('mousedown', () => {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0 && elements.editCommentEditor && elements.editCommentEditor.contains(sel.anchorNode)) {
+          state.editState.savedEmojiRange = sel.getRangeAt(0).cloneRange();
+        }
+      });
+    }
+
     // 15. Delegate Clicks for ticket opening, merge flow, bulk actions, search, and show more
     document.addEventListener('click', (e) => {
       // Close open privacy dropdowns when clicking outside any privacy selector
@@ -4609,14 +5390,22 @@
         closeAllPrivacyMenus();
       }
 
-      // View Bulk Action: Edit / Apply Macro to Selected Tickets
+      // Close Edit modal auxiliary popovers when clicking outside them
+      if (!e.target.closest('.edit-macro-picker-wrap')) setEditAuxPopoverOpen('macro', false);
+      if (!e.target.closest('.edit-submit-split-wrap')) setEditAuxPopoverOpen('status', false);
+      if (!e.target.closest('.edit-composer-bottombar')) {
+        setEditAuxPopoverOpen('format', false);
+        setEditAuxPopoverOpen('emoji', false);
+      }
+
+      // View Bulk Action: Edit / Open Update Ticket(s) Modal
       if (e.target.closest('#btn-view-bulk-edit')) {
         openEditModal();
         return;
       }
 
-      // Edit Modal Actions
-      if (e.target.closest('#btn-close-edit-modal') || e.target.closest('#btn-cancel-edit')) {
+      // Edit Modal Close & Submit
+      if (e.target.closest('#btn-close-edit-modal')) {
         closeEditModal();
         return;
       }
@@ -4626,23 +5415,130 @@
         return;
       }
 
+      // Take it (assign to current agent)
+      if (e.target.closest('#btn-edit-take-it')) {
+        if (!state.currentUserId) {
+          showToast('Current agent profile is still loading.');
+          return;
+        }
+        applyAssigneeSelectionToSelect(state.currentUserId, null);
+        return;
+      }
+
+      // Tag Box Focus & Pill Removal
+      const tagRemoveBtn = e.target.closest('.edit-tag-chip-remove');
+      if (tagRemoveBtn) {
+        const kind = tagRemoveBtn.getAttribute('data-tag-kind');
+        const tag = tagRemoveBtn.getAttribute('data-tag');
+        if (kind && tag) removeEditTagToken(kind, tag);
+        return;
+      }
+
+      const tagBox = e.target.closest('.edit-tag-input-box');
+      if (tagBox) {
+        const innerInput = tagBox.querySelector('.edit-tag-inline-input');
+        if (innerInput) innerInput.focus();
+        return;
+      }
+
+      if (e.target.closest('#btn-clear-set-tags-mode')) {
+        state.editState.tagsToSet = null;
+        renderEditTagChips('add');
+        return;
+      }
+
+      // Custom field date reset button
+      const cfClearBtn = e.target.closest('.edit-date-clear-btn');
+      if (cfClearBtn) {
+        const fid = cfClearBtn.getAttribute('data-cf-clear');
+        if (fid) {
+          state.editState.customFieldValues = state.editState.customFieldValues || {};
+          state.editState.customFieldValues[fid] = '';
+          const input = document.getElementById(`edit-cf-${fid}`);
+          if (input) input.value = '';
+          cfClearBtn.classList.add('hidden');
+        }
+        return;
+      }
+
+      // Composer Bottom Toolbar Icons (Clear Format, T Formatting Menu, Emoji Picker)
+      if (e.target.closest('#btn-edit-clear-format')) {
+        if (elements.editCommentEditor) {
+          elements.editCommentEditor.focus();
+          const sel = window.getSelection();
+          if (sel && !sel.isCollapsed && elements.editCommentEditor.contains(sel.anchorNode)) {
+            document.execCommand('removeFormat', false, null);
+          } else {
+            elements.editCommentEditor.innerText = getComposerText(elements.editCommentEditor);
+          }
+          state.editState.commentWasManuallyEdited = true;
+        }
+        return;
+      }
+
+      if (e.target.closest('#btn-edit-toggle-format')) {
+        toggleEditAuxPopover('format');
+        return;
+      }
+
+      if (e.target.closest('#btn-edit-toggle-emoji')) {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0 && elements.editCommentEditor && elements.editCommentEditor.contains(sel.anchorNode)) {
+          state.editState.savedEmojiRange = sel.getRangeAt(0).cloneRange();
+        }
+        toggleEditAuxPopover('emoji');
+        return;
+      }
+
+      const emojiBtn = e.target.closest('.edit-emoji-btn');
+      if (emojiBtn) {
+        const emoji = emojiBtn.getAttribute('data-emoji') || '';
+        if (elements.editCommentEditor && emoji) {
+          elements.editCommentEditor.focus();
+          if (state.editState.savedEmojiRange) {
+            const sel = window.getSelection();
+            if (sel) {
+              sel.removeAllRanges();
+              sel.addRange(state.editState.savedEmojiRange);
+            }
+            state.editState.savedEmojiRange = null;
+          }
+          document.execCommand('insertText', false, emoji);
+          state.editState.commentWasManuallyEdited = true;
+        }
+        closeEditAuxPopovers();
+        return;
+      }
+
+      // Footer Macro Picker Trigger
+      if (e.target.closest('#btn-edit-apply-macro')) {
+        const opened = toggleEditAuxPopover('macro');
+        if (opened && elements.editMacroSearch) {
+          setTimeout(() => elements.editMacroSearch.focus(), 40);
+        }
+        return;
+      }
+
+      // Footer Status Split Caret & Options
+      if (e.target.closest('#btn-edit-status-toggle')) {
+        toggleEditAuxPopover('status');
+        return;
+      }
+
+      const statusOpt = e.target.closest('.edit-status-option');
+      if (statusOpt) {
+        const statusVal = statusOpt.getAttribute('data-status') || '';
+        const statusLabel = statusOpt.getAttribute('data-label') || 'Submit';
+        const statusCat = statusOpt.getAttribute('data-category') || '';
+        updateSubmitStatusUI(statusVal, statusLabel, statusCat);
+        return;
+      }
+
       if (e.target.closest('#btn-clear-macro-search')) {
         if (elements.editMacroSearch) elements.editMacroSearch.value = '';
         state.editState.macroSearchQuery = '';
         state.editState.categoryPath = [];
         if (elements.btnClearMacroSearch) elements.btnClearMacroSearch.classList.add('hidden');
-        renderMacroList(state.macros);
-        return;
-      }
-
-      if (e.target.closest('#btn-clear-selected-macro')) {
-        closeAllPrivacyMenus();
-        state.editState.selectedMacro = null;
-        state.editState.evaluatedPayload = null;
-        state.editState.parsedActions = null;
-        if (elements.editMacroPreviewWrap) elements.editMacroPreviewWrap.classList.add('hidden');
-        if (elements.editMacroStatusText) elements.editMacroStatusText.textContent = 'Select a macro below';
-        if (elements.btnConfirmApplyMacro) elements.btnConfirmApplyMacro.disabled = true;
         renderMacroList(state.macros);
         return;
       }
@@ -4780,6 +5676,9 @@
         const editorId = toolbar ? (toolbar.getAttribute('data-editor') || toolbar.getAttribute('data-textarea')) : null;
         const editor = editorId ? document.getElementById(editorId) : null;
         if (editor && action) {
+          if (editorId === 'edit-comment-editor') {
+            state.editState.commentWasManuallyEdited = true;
+          }
           applyToolbarFormatting(editor, action);
         }
         return;

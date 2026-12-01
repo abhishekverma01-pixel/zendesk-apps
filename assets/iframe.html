@@ -665,75 +665,116 @@
       </div>
     </div>
 
-    <!-- BULK EDIT / MACROS TICKETS MODAL -->
+    <!-- BULK EDIT / MACROS TICKETS MODAL (Zendesk Native Update Ticket(s) Layout) -->
     <div id="edit-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
       <div class="modal-dialog edit-modal-dialog">
-        <div class="modal-header">
+        <div class="modal-header edit-modal-header">
           <div class="modal-header-text">
-            <h2 id="edit-modal-title" class="modal-title" style="display:flex; align-items:center; gap:8px;">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#1f73b7" stroke-width="2.2">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-              </svg>
-              <span>Edit Tickets</span>
+            <h2 id="edit-modal-title" class="modal-title edit-modal-title">
+              Update <span id="edit-modal-ticket-count">0</span> ticket(s)
             </h2>
-            <p class="modal-subtitle">Apply a macro to update <span id="edit-modal-ticket-count">0</span> selected ticket(s) directly.</p>
           </div>
           <button type="button" class="modal-close-btn" id="btn-close-edit-modal" title="Close">&times;</button>
         </div>
-        <div class="modal-body" style="padding: 16px 20px;">
-          <!-- Selected Tickets Chips / Summary -->
-          <div class="edit-selected-tickets-bar">
-            <span class="edit-section-label">Selected Tickets:</span>
-            <div id="edit-tickets-chips" class="edit-tickets-chips"></div>
-          </div>
 
-          <!-- Macro Selection Section -->
-          <div class="edit-macro-section">
-            <div class="edit-macro-header">
-              <label for="edit-macro-search" class="edit-section-label">
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
-                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-                </svg>
-                Apply Macro:
-              </label>
-              <span id="edit-macro-status-text" class="edit-macro-status-text">Select a macro below</span>
+        <div class="modal-body edit-modal-split-body">
+          <!-- Left Sidebar: System & Custom Ticket Fields -->
+          <div class="edit-left-sidebar" id="edit-left-sidebar">
+            <!-- Form -->
+            <div class="edit-field-group">
+              <label for="edit-field-form" class="edit-field-label">Form</label>
+              <select id="edit-field-form" class="zd-select edit-control-select">
+                <option value="">- No Change -</option>
+              </select>
             </div>
 
-            <!-- Search Macros Input -->
-            <div class="edit-macro-search-wrap">
-              <svg class="search-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="11" cy="11" r="8"></circle>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-              </svg>
-              <input type="text" id="edit-macro-search" class="zd-input edit-macro-search-input" placeholder="Search macros..." autocomplete="off" />
-              <button type="button" id="btn-clear-macro-search" class="edit-macro-search-clear hidden" title="Clear search">&times;</button>
-            </div>
+            <div class="edit-sidebar-divider"></div>
 
-            <!-- Macro List Container -->
-            <div id="edit-macro-list" class="edit-macro-list">
-              <!-- Dynamically populated -->
-            </div>
-          </div>
-
-          <!-- Macro Preview / Actions Container (Visible when a macro is chosen) -->
-          <div id="edit-macro-preview-wrap" class="edit-macro-preview-wrap hidden">
-            <div class="edit-preview-header">
-              <div class="edit-preview-title-wrap">
-                <span class="edit-preview-check">✓</span>
-                <span class="edit-preview-title" id="edit-preview-macro-name">Macro Actions</span>
+            <!-- Assignee + take it -->
+            <div class="edit-field-group">
+              <div class="edit-field-label-row">
+                <label for="edit-field-assignee" class="edit-field-label">Assignee</label>
+                <button type="button" id="btn-edit-take-it" class="edit-take-it-link" title="Assign to me">take it</button>
               </div>
-              <button type="button" id="btn-clear-selected-macro" class="btn-link-action" title="Change macro">Change Macro</button>
+              <select id="edit-field-assignee" class="zd-select edit-control-select">
+                <option value="">- No Change -</option>
+              </select>
             </div>
 
-            <!-- Macro Changes Summary (Status, Tags, Assignee badges) -->
-            <div id="edit-preview-badges" class="edit-preview-badges"></div>
+            <!-- Brand -->
+            <div class="edit-field-group" id="edit-brand-field-group">
+              <label for="edit-field-brand" class="edit-field-label">Brand</label>
+              <select id="edit-field-brand" class="zd-select edit-control-select">
+                <option value="">- No Change -</option>
+              </select>
+            </div>
 
-            <!-- Comment Composer Preview (if macro includes a comment) -->
-            <div id="edit-preview-comment-group" class="edit-preview-comment-group hidden">
-              <div class="edit-comment-label-row">
+            <!-- Add Tags -->
+            <div class="edit-field-group">
+              <label for="edit-add-tags-input" class="edit-field-label">Add Tags</label>
+              <div class="edit-tag-input-box" id="edit-add-tags-box" data-tag-kind="add">
+                <span class="edit-tag-chips" id="edit-add-tags-chips"></span>
+                <input type="text" id="edit-add-tags-input" class="edit-tag-inline-input" autocomplete="off" />
+              </div>
+              <div id="edit-set-tags-banner" class="edit-set-tags-banner hidden">
+                <span>Macro will replace all existing tags with these tags</span>
+                <button type="button" id="btn-clear-set-tags-mode" class="edit-set-tags-clear" title="Switch to Add Tags mode">&times;</button>
+              </div>
+            </div>
+
+            <!-- Remove Tags -->
+            <div class="edit-field-group">
+              <label for="edit-remove-tags-input" class="edit-field-label">Remove Tags</label>
+              <div class="edit-tag-input-box" id="edit-remove-tags-box" data-tag-kind="remove">
+                <span class="edit-tag-chips" id="edit-remove-tags-chips"></span>
+                <input type="text" id="edit-remove-tags-input" class="edit-tag-inline-input" autocomplete="off" />
+              </div>
+            </div>
+
+            <!-- Type & Priority Side-by-Side -->
+            <div class="edit-two-col-row">
+              <div class="edit-field-group">
+                <label for="edit-field-type" class="edit-field-label">Type</label>
+                <select id="edit-field-type" class="zd-select edit-control-select">
+                  <option value="">- No Change -</option>
+                  <option value="question">Question</option>
+                  <option value="incident">Incident</option>
+                  <option value="problem">Problem</option>
+                  <option value="task">Task</option>
+                </select>
+              </div>
+              <div class="edit-field-group">
+                <label for="edit-field-priority" class="edit-field-label">Priority</label>
+                <select id="edit-field-priority" class="zd-select edit-control-select">
+                  <option value="">- No Change -</option>
+                  <option value="low">Low</option>
+                  <option value="normal">Normal</option>
+                  <option value="high">High</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Dynamic Zendesk Custom Ticket Fields -->
+            <div id="edit-custom-fields-container" class="edit-custom-fields-container"></div>
+          </div>
+
+          <!-- Right Main Panel: Subject & Rich Comment Composer -->
+          <div class="edit-right-main">
+            <!-- Alert Banner -->
+            <div id="edit-modal-alert" class="alert alert-danger hidden" style="margin-bottom:10px;"></div>
+
+            <!-- Subject -->
+            <div class="edit-field-group edit-subject-group">
+              <label for="edit-field-subject" class="edit-field-label">Subject</label>
+              <input type="text" id="edit-field-subject" class="zd-input edit-control-input" placeholder="- No Change -" autocomplete="off" />
+            </div>
+
+            <!-- Rich Comment Box (Zendesk Native Style) -->
+            <div class="edit-composer-box" id="edit-composer-box">
+              <div class="edit-composer-topbar">
                 <div class="zd-privacy-select-wrap" id="edit-privacy-select-wrap">
-                  <button type="button" class="zd-privacy-btn zd-privacy-btn--native" id="btn-privacy-edit" data-target="edit" aria-haspopup="listbox" aria-expanded="false">
+                  <button type="button" class="zd-privacy-btn" id="btn-privacy-edit" data-target="edit" aria-haspopup="listbox" aria-expanded="false">
                     <span class="zd-privacy-btn-icon" id="icon-privacy-edit" aria-hidden="true">
                       <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M6.5 3.5L2 7l4.5 3.5"></path>
@@ -746,7 +787,7 @@
                     </svg>
                   </button>
                   <!-- Zendesk Native Privacy Dropdown Menu -->
-                  <div class="zd-privacy-menu zd-privacy-menu--up hidden" id="menu-privacy-edit" role="listbox">
+                  <div class="zd-privacy-menu hidden" id="menu-privacy-edit" role="listbox">
                     <div class="zd-privacy-item zd-privacy-item--public selected" data-value="public" data-target="edit" role="option" aria-selected="true">
                       <span class="zd-privacy-left-bar" aria-hidden="true"></span>
                       <span class="zd-item-check" aria-hidden="true">
@@ -781,21 +822,162 @@
                     </div>
                   </div>
                 </div>
-                <span class="edit-comment-hint">This comment will be added to each selected ticket</span>
               </div>
-              <div id="edit-preview-comment-body" class="edit-preview-comment-body"></div>
+
+              <!-- Rich Text Editable Area -->
+              <div id="edit-comment-editor" class="zd-composer-editor edit-composer-editor" contenteditable="true" role="textbox" aria-multiline="true" spellcheck="true"></div>
+
+              <!-- Bottom Toolbar inside Composer -->
+              <div class="edit-composer-bottombar">
+                <!-- Expandable Rich Formatting Strip (Toggled by 'T' button) -->
+                <div id="edit-format-strip" class="zd-composer-toolbar edit-format-strip hidden" data-editor="edit-comment-editor">
+                  <button type="button" class="zd-tool-btn" data-action="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+                  <button type="button" class="zd-tool-btn" data-action="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+                  <button type="button" class="zd-tool-btn" data-action="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+                  <span class="zd-tool-divider"></span>
+                  <button type="button" class="zd-tool-btn" data-action="bullet" title="Bullet list">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2">
+                      <line x1="9" y1="6" x2="20" y2="6"></line>
+                      <line x1="9" y1="12" x2="20" y2="12"></line>
+                      <line x1="9" y1="18" x2="20" y2="18"></line>
+                      <circle cx="4" cy="6" r="1.5" fill="currentColor"></circle>
+                      <circle cx="4" cy="12" r="1.5" fill="currentColor"></circle>
+                      <circle cx="4" cy="18" r="1.5" fill="currentColor"></circle>
+                    </svg>
+                  </button>
+                  <button type="button" class="zd-tool-btn" data-action="numbered" title="Numbered list">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2">
+                      <line x1="10" y1="6" x2="21" y2="6"></line>
+                      <line x1="10" y1="12" x2="21" y2="12"></line>
+                      <line x1="10" y1="18" x2="21" y2="18"></line>
+                      <text x="2" y="8" font-size="7" font-weight="bold" fill="currentColor" stroke="none">1</text>
+                      <text x="2" y="15" font-size="7" font-weight="bold" fill="currentColor" stroke="none">2</text>
+                    </svg>
+                  </button>
+                  <span class="zd-tool-divider"></span>
+                  <button type="button" class="zd-tool-btn zd-tool-text" data-action="quote" title="Quote">99</button>
+                  <button type="button" class="zd-tool-btn zd-tool-text" data-action="code" title="Inline code">&lt;/&gt;</button>
+                </div>
+
+                <!-- Compact Emoji Popover -->
+                <div id="edit-emoji-popover" class="edit-emoji-popover hidden">
+                  <button type="button" class="edit-emoji-btn" data-emoji="😊">😊</button>
+                  <button type="button" class="edit-emoji-btn" data-emoji="👍">👍</button>
+                  <button type="button" class="edit-emoji-btn" data-emoji="🙏">🙏</button>
+                  <button type="button" class="edit-emoji-btn" data-emoji="✅">✅</button>
+                  <button type="button" class="edit-emoji-btn" data-emoji="⚠️">⚠️</button>
+                  <button type="button" class="edit-emoji-btn" data-emoji="❤️">❤️</button>
+                  <button type="button" class="edit-emoji-btn" data-emoji="🎉">🎉</button>
+                  <button type="button" class="edit-emoji-btn" data-emoji="📦">📦</button>
+                  <button type="button" class="edit-emoji-btn" data-emoji="🔄">🔄</button>
+                  <button type="button" class="edit-emoji-btn" data-emoji="📧">📧</button>
+                  <button type="button" class="edit-emoji-btn" data-emoji="📞">📞</button>
+                  <button type="button" class="edit-emoji-btn" data-emoji="🙌">🙌</button>
+                </div>
+
+                <!-- Main Bottom Icons Matching Zendesk Native Composer -->
+                <div class="zd-composer-toolbar edit-composer-icons" data-editor="edit-comment-editor">
+                  <button type="button" class="edit-composer-icon-btn" id="btn-edit-clear-format" title="Clear formatting / reset text">
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M13.5 7.5L8.5 2.5a1.2 1.2 0 0 0-1.7 0L2.3 7a1.2 1.2 0 0 0 0 1.7l3.5 3.5a1.2 1.2 0 0 0 1.7 0l6-4.7z"></path>
+                      <path d="M5.2 4.1l5.7 5.7"></path>
+                      <path d="M3 13.5h10"></path>
+                    </svg>
+                  </button>
+                  <button type="button" class="edit-composer-icon-btn" id="btn-edit-toggle-format" title="Formatting options">
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M3 3.5h10"></path>
+                      <path d="M8 3.5v9"></path>
+                    </svg>
+                  </button>
+                  <button type="button" class="edit-composer-icon-btn" id="btn-edit-toggle-emoji" title="Insert emoji">
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="8" cy="8" r="6"></circle>
+                      <path d="M5.5 9.5a2.8 2.8 0 0 0 5 0"></path>
+                      <circle cx="6" cy="6.2" r="0.6" fill="currentColor"></circle>
+                      <circle cx="10" cy="6.2" r="0.6" fill="currentColor"></circle>
+                    </svg>
+                  </button>
+                  <button type="button" class="edit-composer-icon-btn zd-tool-btn" data-action="link" title="Insert link">
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M6.8 9.2a3 3 0 0 0 4.2.2l1.8-1.8a3 3 0 0 0-4.2-4.2L7.5 4.5"></path>
+                      <path d="M9.2 6.8a3 3 0 0 0-4.2-.2L3.2 8.4a3 3 0 0 0 4.2 4.2l1.1-1.1"></path>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Footer: Apply Macro Popover (Left) & Submit Split Button (Right) -->
+        <div class="modal-footer edit-modal-footer">
+          <div class="edit-macro-picker-wrap" id="edit-macro-picker-wrap">
+            <button type="button" class="edit-macro-trigger-btn" id="btn-edit-apply-macro" aria-expanded="false">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="edit-macro-bolt">
+                <polygon points="8.5 1.5 3 9 8 9 7.5 14.5 13 7 8 7 8.5 1.5"></polygon>
+              </svg>
+              <span id="edit-macro-btn-label">Apply macro</span>
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="edit-macro-caret">
+                <polyline points="4 6 8 10 12 6"></polyline>
+              </svg>
+            </button>
+
+            <!-- Upward Macro Picker Popover -->
+            <div id="edit-macro-popover" class="edit-macro-popover hidden">
+              <div class="edit-macro-search-wrap">
+                <svg class="search-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input type="text" id="edit-macro-search" class="zd-input edit-macro-search-input" placeholder="Search macros..." autocomplete="off" />
+                <button type="button" id="btn-clear-macro-search" class="edit-macro-search-clear hidden" title="Clear search">&times;</button>
+              </div>
+              <div id="edit-macro-list" class="edit-macro-list edit-macro-popover-list">
+                <!-- Dynamically populated -->
+              </div>
             </div>
           </div>
 
-          <!-- Alert box for errors or warnings -->
-          <div id="edit-modal-alert" class="alert alert-danger hidden" style="margin-top:12px;"></div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" id="btn-cancel-edit">Cancel</button>
-          <button type="button" class="btn btn-primary" id="btn-confirm-apply-macro" disabled>
-            <span id="edit-btn-text">Apply to Tickets</span>
-            <span id="edit-btn-spinner" class="spinner-sm hidden"></span>
-          </button>
+          <!-- Split Submit Button with Status Dropdown -->
+          <div class="edit-submit-split-wrap" id="edit-submit-split-wrap">
+            <div id="edit-status-menu" class="edit-status-menu hidden" role="menu">
+              <div class="edit-status-option selected" data-status="" data-label="Submit" role="menuitem">
+                <span class="edit-status-square edit-status-square--none"></span>
+                <span>Submit (No status change)</span>
+              </div>
+              <div class="edit-status-option" data-status="open" data-label="Submit as Open" role="menuitem">
+                <span class="edit-status-square edit-status-square--open"></span>
+                <span>Submit as <strong>Open</strong></span>
+              </div>
+              <div class="edit-status-option" data-status="pending" data-label="Submit as Pending" role="menuitem">
+                <span class="edit-status-square edit-status-square--pending"></span>
+                <span>Submit as <strong>Pending</strong></span>
+              </div>
+              <div class="edit-status-option" data-status="hold" data-label="Submit as On-hold" role="menuitem">
+                <span class="edit-status-square edit-status-square--hold"></span>
+                <span>Submit as <strong>On-hold</strong></span>
+              </div>
+              <div class="edit-status-option" data-status="solved" data-label="Submit as Solved" role="menuitem">
+                <span class="edit-status-square edit-status-square--solved"></span>
+                <span>Submit as <strong>Solved</strong></span>
+              </div>
+              <div id="edit-custom-statuses-menu-group"></div>
+            </div>
+
+            <div class="edit-split-btn-group">
+              <button type="button" class="edit-submit-main-btn" id="btn-confirm-apply-macro">
+                <span id="edit-btn-status-dot" class="edit-status-square hidden"></span>
+                <span id="edit-btn-text">Submit</span>
+                <span id="edit-btn-spinner" class="spinner-sm hidden"></span>
+              </button>
+              <button type="button" class="edit-submit-caret-btn" id="btn-edit-status-toggle" title="Choose status on submit" aria-expanded="false">
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="4 6 8 10 12 6"></polyline>
+                </svg>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
